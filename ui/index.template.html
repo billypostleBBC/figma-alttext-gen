@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Alt Text Generator</title>
+    <style>
+      /*__INLINE_CSS__*/
+    </style>
+  </head>
+  <body>
+    <div class="app" data-state="preflight">
+      <header class="header">
+        <div>
+          <h1>Alt Text Generator</h1>
+        </div>
+        <div class="header-actions">
+          <button id="resetKeyBtn" class="danger reset-btn">Reset API</button>
+        </div>
+      </header>
+
+      <section id="completionBanner" class="banner hidden">
+        <span id="completionBannerText">Completed.</span>
+        <button id="completionBannerClose" class="ghost">Dismiss</button>
+      </section>
+
+      <section id="cooldownBanner" class="banner banner-warning hidden">
+        <span id="cooldownBannerText">Rate limit hit. Try again tomorrow.</span>
+      </section>
+
+      <section id="modelApiPanel" class="panel">
+        <div class="field">
+          <label for="modelInput">Model</label>
+          <input id="modelInput" type="text" value="gemini-2.5-flash" />
+        </div>
+        <div id="apiKeySection" class="api-section">
+          <div class="field api-body">
+            <label for="apiKeyInput">Gemini API Key</label>
+            <input id="apiKeyInput" type="password" placeholder="Paste key" />
+            <div class="row">
+              <button id="validateKeyBtn" class="primary">Save</button>
+              <span id="keyStatus" class="status">Not validated</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="preflight" class="panel">
+        <h2>Select images for tagging</h2>
+        <p class="sub">
+          Review your selection and ensure decorative images are handled properly.
+        </p>
+        <a class="link" href="https://www.w3.org/WAI/tutorials/images/decorative/" target="_blank" rel="noreferrer">
+          W3C guidance on decorative images
+        </a>
+
+        <div class="counts">
+          <div class="count">
+            <span id="processableCount">0</span>
+            <small>Processable</small>
+          </div>
+          <div class="count">
+            <span id="skippedCount">0</span>
+            <small>Skipped</small>
+          </div>
+        </div>
+
+        <div id="skippedList" class="skipped"></div>
+
+        <label class="checkbox">
+          <input id="gateCheckbox" type="checkbox" />
+          <span>
+            I am preparing this file for build. To the best of my knowledge all images are final and signed off.
+          </span>
+        </label>
+
+        <button id="generateBtn" class="primary" disabled>Generate alt text</button>
+      </section>
+
+      <section id="running" class="panel hidden">
+        <h2>Running</h2>
+        <div class="progress">
+          <div id="progressBar" class="bar"></div>
+        </div>
+        <div class="row">
+          <span id="progressText">0/0</span>
+          <span id="statusTicker" class="ticker">Idle</span>
+        </div>
+        <button id="stopBtn" class="danger">Stop</button>
+      </section>
+
+      <section id="completion" class="panel hidden">
+        <h2>Completed</h2>
+        <p id="completionSummary" class="summary"></p>
+        <div id="completionReport" class="report"></div>
+        <button id="retryBtn" class="primary hidden">Retry failed only</button>
+      </section>
+
+      <section id="warnings" class="panel hidden">
+        <h2>Warnings</h2>
+        <div id="warningList" class="report"></div>
+      </section>
+    </div>
+    <script>
+      /*__INLINE_JS__*/
+    </script>
+  </body>
+</html>

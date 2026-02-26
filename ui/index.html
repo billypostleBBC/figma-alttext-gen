@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Alt Text Generator</title>
+    <style>
+      :root {
+  color-scheme: dark;
+  --bg: #0e0f14;
+  --panel: #161824;
+  --panel-2: #1c2030;
+  --text: #e8e9f0;
+  --muted: #a9afc3;
+  --accent: #6bd6ff;
+  --accent-2: #86f7b6;
+  --danger: #ff6b6b;
+  --border: #2b3147;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: radial-gradient(circle at top, #1d2337 0%, #0e0f14 55%);
+  color: var(--text);
+  font: 13px/1.5 "Space Grotesk", "Segoe UI", sans-serif;
+}
+
+.app {
+  padding: 16px;
+  display: grid;
+  gap: 12px;
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.header-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.reset-btn {
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+h1 {
+  margin: 0;
+  font-size: 18px;
+  letter-spacing: 0.4px;
+}
+
+h2 {
+  margin: 0 0 8px 0;
+  font-size: 14px;
+}
+
+.sub {
+  margin: 4px 0 0 0;
+  color: var(--muted);
+}
+
+.panel {
+  padding: 12px;
+  background: linear-gradient(140deg, var(--panel) 0%, var(--panel-2) 100%);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 10px 20px rgba(0, 0, 0, 0.25);
+}
+
+.banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #1f3f2e;
+  background: linear-gradient(120deg, rgba(134, 247, 182, 0.18), rgba(107, 214, 255, 0.15));
+  color: var(--text);
+}
+
+.banner-warning {
+  border-color: #3e1d1d;
+  background: linear-gradient(120deg, rgba(255, 107, 107, 0.18), rgba(255, 204, 102, 0.15));
+}
+
+.banner button {
+  padding: 6px 10px;
+  font-size: 12px;
+  background: transparent;
+  border: 1px solid var(--border);
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+label {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+input[type="text"],
+input[type="password"] {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #0f121b;
+  color: var(--text);
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+button {
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #141824;
+  color: var(--text);
+  cursor: pointer;
+}
+
+button.primary {
+  background: linear-gradient(120deg, #2a7fff, #6bd6ff);
+  color: #0b0d12;
+  border: none;
+  font-weight: 600;
+}
+
+button.danger {
+  background: #2a1616;
+  border: 1px solid #3e1d1d;
+  color: var(--danger);
+}
+
+button.ghost {
+  background: transparent;
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+#generateBtn {
+  width: 100%;
+  height: 48px;
+  font-size: 16px;
+}
+
+.counts {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.count {
+  background: #0f121b;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px;
+  text-align: center;
+}
+
+.count span {
+  font-size: 20px;
+  display: block;
+}
+
+.skipped {
+  background: #0f121b;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  padding: 8px;
+  min-height: 36px;
+  color: var(--muted);
+}
+
+.checkbox {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.checkbox span {
+  color: var(--text);
+}
+
+.progress {
+  height: 8px;
+  border-radius: 999px;
+  background: #0f121b;
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.bar {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #86f7b6, #6bd6ff);
+  transition: width 0.2s ease;
+}
+
+.ticker {
+  color: var(--muted);
+}
+
+.status {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.report {
+  background: #0f121b;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  padding: 8px;
+  display: grid;
+  gap: 6px;
+  max-height: 160px;
+  overflow: auto;
+  white-space: pre-line;
+}
+
+.warning-line {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.skipped-line,
+.report-line {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.skipped-item {
+  display: grid;
+  gap: 2px;
+}
+
+.skipped-title {
+  color: var(--text);
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.skipped-detail {
+  color: var(--muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.summary {
+  color: var(--muted);
+}
+
+.link {
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.link:hover {
+  color: var(--accent-2);
+}
+
+.hidden {
+  display: none;
+}
+
+    </style>
+  </head>
+  <body>
+    <div class="app" data-state="preflight">
+      <header class="header">
+        <div>
+          <h1>Alt Text Generator</h1>
+        </div>
+        <div class="header-actions">
+          <button id="resetKeyBtn" class="danger reset-btn">Reset API</button>
+        </div>
+      </header>
+
+      <section id="completionBanner" class="banner hidden">
+        <span id="completionBannerText">Completed.</span>
+        <button id="completionBannerClose" class="ghost">Dismiss</button>
+      </section>
+
+      <section id="cooldownBanner" class="banner banner-warning hidden">
+        <span id="cooldownBannerText">Rate limit hit. Try again tomorrow.</span>
+      </section>
+
+      <section id="modelApiPanel" class="panel">
+        <div class="field">
+          <label for="modelInput">Model</label>
+          <input id="modelInput" type="text" value="gemini-2.5-flash" />
+        </div>
+        <div id="apiKeySection" class="api-section">
+          <div class="field api-body">
+            <label for="apiKeyInput">Gemini API Key</label>
+            <input id="apiKeyInput" type="password" placeholder="Paste key" />
+            <div class="row">
+              <button id="validateKeyBtn" class="primary">Save</button>
+              <span id="keyStatus" class="status">Not validated</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="preflight" class="panel">
+        <h2>Select images for tagging</h2>
+        <p class="sub">
+          Review your selection and ensure decorative images are handled properly.
+        </p>
+        <a class="link" href="https://www.w3.org/WAI/tutorials/images/decorative/" target="_blank" rel="noreferrer">
+          W3C guidance on decorative images
+        </a>
+
+        <div class="counts">
+          <div class="count">
+            <span id="processableCount">0</span>
+            <small>Processable</small>
+          </div>
+          <div class="count">
+            <span id="skippedCount">0</span>
+            <small>Skipped</small>
+          </div>
+        </div>
+
+        <div id="skippedList" class="skipped"></div>
+
+        <label class="checkbox">
+          <input id="gateCheckbox" type="checkbox" />
+          <span>
+            I am preparing this file for build. To the best of my knowledge all images are final and signed off.
+          </span>
+        </label>
+
+        <button id="generateBtn" class="primary" disabled>Generate alt text</button>
+      </section>
+
+      <section id="running" class="panel hidden">
+        <h2>Running</h2>
+        <div class="progress">
+          <div id="progressBar" class="bar"></div>
+        </div>
+        <div class="row">
+          <span id="progressText">0/0</span>
+          <span id="statusTicker" class="ticker">Idle</span>
+        </div>
+        <button id="stopBtn" class="danger">Stop</button>
+      </section>
+
+      <section id="completion" class="panel hidden">
+        <h2>Completed</h2>
+        <p id="completionSummary" class="summary"></p>
+        <div id="completionReport" class="report"></div>
+        <button id="retryBtn" class="primary hidden">Retry failed only</button>
+      </section>
+
+      <section id="warnings" class="panel hidden">
+        <h2>Warnings</h2>
+        <div id="warningList" class="report"></div>
+      </section>
+    </div>
+    <script>
+      "use strict";
+(() => {
+  // ui/ui.ts
+  function initUI() {
+    const generateBtn = document.getElementById("generateBtn");
+    const retryBtn = document.getElementById("retryBtn");
+    const stopBtn = document.getElementById("stopBtn");
+    const validateKeyBtn = document.getElementById("validateKeyBtn");
+    const resetKeyBtn = document.getElementById("resetKeyBtn");
+    const apiKeyInput = document.getElementById("apiKeyInput");
+    const modelInput = document.getElementById("modelInput");
+    const keyStatus = document.getElementById("keyStatus");
+    const apiKeySection = document.getElementById("apiKeySection");
+    const modelApiPanel = document.getElementById("modelApiPanel");
+    const gateCheckbox = document.getElementById("gateCheckbox");
+    const processableCount = document.getElementById("processableCount");
+    const skippedCount = document.getElementById("skippedCount");
+    const skippedList = document.getElementById("skippedList");
+    const running = document.getElementById("running");
+    const preflight = document.getElementById("preflight");
+    const completion = document.getElementById("completion");
+    const warnings = document.getElementById("warnings");
+    const completionBanner = document.getElementById("completionBanner");
+    const completionBannerText = document.getElementById(
+      "completionBannerText"
+    );
+    const completionBannerClose = document.getElementById(
+      "completionBannerClose"
+    );
+    const cooldownBanner = document.getElementById("cooldownBanner");
+    const cooldownBannerText = document.getElementById(
+      "cooldownBannerText"
+    );
+    const progressBar = document.getElementById("progressBar");
+    const progressText = document.getElementById("progressText");
+    const statusTicker = document.getElementById("statusTicker");
+    const completionSummary = document.getElementById("completionSummary");
+    const completionReport = document.getElementById("completionReport");
+    const warningList = document.getElementById("warningList");
+    if (!generateBtn || !retryBtn || !stopBtn || !validateKeyBtn || !apiKeyInput || !modelInput || !keyStatus || !modelApiPanel || !gateCheckbox || !processableCount || !skippedCount || !skippedList || !running || !preflight || !completion || !warnings || !completionBanner || !completionBannerText || !progressBar || !progressText || !statusTicker || !completionSummary || !completionReport || !warningList || !cooldownBanner || !cooldownBannerText) {
+      console.error("[AltText UI] Missing required DOM nodes");
+      return;
+    }
+    let currentReport = { processable: [], skipped: [] };
+    let apiKeySaved = false;
+    let apiKeyValid = false;
+    let lastSummary = null;
+    let bannerTimeout = null;
+    let cooldownUntilDate = null;
+    function postMessage(message) {
+      parent.postMessage({ pluginMessage: message }, "*");
+    }
+    function toDateKey(date) {
+      const year = date.getFullYear();
+      const month = String(date.getMonth() + 1).padStart(2, "0");
+      const day = String(date.getDate()).padStart(2, "0");
+      return `${year}-${month}-${day}`;
+    }
+    function isCooldownActive() {
+      if (!cooldownUntilDate) return false;
+      const today = toDateKey(/* @__PURE__ */ new Date());
+      return today < cooldownUntilDate;
+    }
+    function updateGenerateButton() {
+      const processable = currentReport.processable.length > 0;
+      const gate = gateCheckbox.checked;
+      const cooldownActive = isCooldownActive();
+      generateBtn.disabled = !(processable && gate && apiKeyValid && !cooldownActive);
+    }
+    function setState(state) {
+      const isRunning = state === "running";
+      preflight.classList.toggle("hidden", isRunning);
+      running.classList.toggle("hidden", !isRunning);
+      completion.classList.toggle("hidden", state !== "completion");
+    }
+    function hideCompletionBanner() {
+      completionBanner.classList.add("hidden");
+      if (bannerTimeout != null) {
+        window.clearTimeout(bannerTimeout);
+        bannerTimeout = null;
+      }
+    }
+    function showCompletionBanner(message) {
+      completionBannerText.textContent = message;
+      completionBanner.classList.remove("hidden");
+      if (bannerTimeout != null) {
+        window.clearTimeout(bannerTimeout);
+      }
+      bannerTimeout = window.setTimeout(() => {
+        hideCompletionBanner();
+      }, 6e3);
+    }
+    function renderCooldownBanner() {
+      if (isCooldownActive()) {
+        cooldownBanner.classList.remove("hidden");
+      } else {
+        cooldownBanner.classList.add("hidden");
+      }
+    }
+    function renderSkipped(list) {
+      if (list.length === 0) {
+        skippedList.textContent = "No skipped items.";
+        return;
+      }
+      const reasonLabels = {
+        NO_IMAGE_FILL: "No image fill detected",
+        UNSUPPORTED_NODE: "Unsupported node type",
+        MIXED_FILLS: "Mixed fills on node",
+        OTHER: "Unable to process node"
+      };
+      skippedList.textContent = "";
+      for (const item of list) {
+        const wrapper = document.createElement("div");
+        wrapper.className = "skipped-item";
+        const title = document.createElement("div");
+        title.className = "skipped-title";
+        title.textContent = reasonLabels[item.reason] || item.reason;
+        const detail = document.createElement("div");
+        detail.className = "skipped-detail";
+        const sampleText = item.nodeName || item.nodeId || "";
+        const extra = item.detail ? ` \u2014 ${item.detail}` : "";
+        detail.textContent = sampleText ? `${sampleText}${extra}` : "No additional details provided.";
+        wrapper.appendChild(title);
+        wrapper.appendChild(detail);
+        skippedList.appendChild(wrapper);
+      }
+    }
+    function renderReport(container, summary) {
+      if (summary.failed.length === 0) {
+        container.textContent = "All nodes processed successfully.";
+      } else {
+        container.textContent = "";
+        for (const f of summary.failed) {
+          const row = document.createElement("div");
+          row.className = "report-line";
+          const label = f.label || f.nodeId;
+          row.textContent = `${label} \u2014 ${f.reason}`;
+          container.appendChild(row);
+        }
+      }
+    }
+    generateBtn.onclick = () => {
+      setState("running");
+      completion.classList.add("hidden");
+      hideCompletionBanner();
+      postMessage({ type: "start-generate", model: modelInput.value.trim(), onlyFailed: false });
+    };
+    retryBtn.onclick = () => {
+      setState("running");
+      hideCompletionBanner();
+      postMessage({ type: "start-generate", model: modelInput.value.trim(), onlyFailed: true });
+    };
+    stopBtn.onclick = () => {
+      postMessage({ type: "stop-generate" });
+    };
+    if (resetKeyBtn) {
+      resetKeyBtn.onclick = () => {
+        const confirmed = window.confirm(
+          "Resetting will remove the saved API key. You will need to add and validate a key again."
+        );
+        if (!confirmed) return;
+        apiKeyInput.value = "";
+        postMessage({ type: "reset-api-key" });
+      };
+    }
+    if (completionBannerClose) {
+      completionBannerClose.onclick = () => hideCompletionBanner();
+    }
+    validateKeyBtn.onclick = () => {
+      postMessage({
+        type: "validate-api-key",
+        apiKey: apiKeyInput.value.trim(),
+        model: modelInput.value.trim()
+      });
+    };
+    gateCheckbox.onchange = updateGenerateButton;
+    renderCooldownBanner();
+    updateGenerateButton();
+    window.onmessage = (event) => {
+      const msg = event.data.pluginMessage;
+      if (!msg) return;
+      if (msg.type === "selection-report") {
+        currentReport = msg.report;
+        processableCount.textContent = String(currentReport.processable.length);
+        skippedCount.textContent = String(currentReport.skipped.length);
+        renderSkipped(currentReport.skipped);
+        updateGenerateButton();
+      }
+      if (msg.type === "api-key-status") {
+        apiKeySaved = msg.saved;
+        apiKeyValid = msg.valid;
+        const statusText = apiKeyValid ? "Validated" : apiKeySaved ? "Saved (not validated)" : "Not saved";
+        keyStatus.textContent = statusText;
+        if (apiKeySection) apiKeySection.classList.toggle("hidden", apiKeyValid);
+        if (modelApiPanel) modelApiPanel.classList.toggle("hidden", apiKeyValid);
+        if (apiKeyValid) {
+          apiKeyInput.value = "";
+        }
+        renderCooldownBanner();
+        updateGenerateButton();
+      }
+      if (msg.type === "cooldown-status") {
+        cooldownUntilDate = msg.untilDate;
+        renderCooldownBanner();
+        updateGenerateButton();
+      }
+      if (msg.type === "run-start") {
+        progressBar.style.width = "0%";
+        progressText.textContent = `0/${msg.total}`;
+        statusTicker.textContent = "Starting";
+      }
+      if (msg.type === "run-progress") {
+        const pct = msg.total === 0 ? 0 : Math.round(msg.done / msg.total * 100);
+        progressBar.style.width = `${pct}%`;
+        progressText.textContent = `${msg.done}/${msg.total}`;
+        statusTicker.textContent = msg.status;
+      }
+      if (msg.type === "run-complete") {
+        lastSummary = msg.summary;
+        completionSummary.textContent = `${msg.summary.annotated} annotated. ${msg.summary.failed.length} failed.`;
+        skippedCount.textContent = String(msg.summary.skipped.length);
+        renderSkipped(msg.summary.skipped);
+        renderReport(completionReport, msg.summary);
+        retryBtn.classList.toggle("hidden", msg.summary.failed.length === 0);
+        setState("completion");
+        showCompletionBanner(
+          `Completed: ${msg.summary.annotated} annotated, ${msg.summary.failed.length} failed.`
+        );
+      }
+      if (msg.type === "run-failed") {
+        lastSummary = msg.summary;
+        skippedCount.textContent = String(msg.summary.skipped.length);
+        renderSkipped(msg.summary.skipped);
+        renderReport(completionReport, msg.summary);
+        retryBtn.classList.toggle("hidden", msg.summary.failed.length === 0);
+        setState("completion");
+      }
+      if (msg.type === "warning") {
+        warnings.classList.remove("hidden");
+        const line = document.createElement("div");
+        line.className = "warning-line";
+        line.textContent = msg.message;
+        warningList.appendChild(line);
+      }
+    };
+    window.setInterval(() => {
+      renderCooldownBanner();
+      updateGenerateButton();
+    }, 6e4);
+    postMessage({ type: "ui-ready" });
+    postMessage({ type: "scan-selection" });
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initUI);
+  } else {
+    initUI();
+  }
+})();
+
+    </script>
+  </body>
+</html>

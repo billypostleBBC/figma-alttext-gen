@@ -1,0 +1,12 @@
+{
+  "name": "Alt Text Generator",
+  "id": "1602734842713757483",
+  "api": "1.0.0",
+  "editorType": ["figma"],
+  "documentAccess": "dynamic-page",
+  "main": "dist/code.js",
+  "ui": "ui/index.html",
+  "networkAccess": {
+    "allowedDomains": ["https://generativelanguage.googleapis.com"]
+  }
+}
