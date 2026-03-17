@@ -22,10 +22,24 @@ Does not:
 ## How to Use
 1. Select one or more layers that use image fills.
 2. Run the Alt Text Generator plugin.
-3. Review and edit the suggestions.
+3. Sign in with your BBC email and the shared relay password.
+4. Review and edit the suggestions.
 
-For setup and API key instructions, see `GETTING-STARTED.md`.
+For setup and relay configuration instructions, see `GETTING-STARTED.md`.
 For release history, see `RELEASE-NOTES.md`.
+
+## Backend Contract
+The plugin never talks to SW API Proxy directly. It signs into the shared relay, stores the short-lived `st.*` session locally in Figma client storage, and then sends generation requests with `Authorization: Bearer <relay session>`.
+
+Production rule:
+- Build the plugin with the full shared relay responses URL, for example `https://relay.example.com/v1/tools/alt-text-generator-relay/responses`.
+- Do not deploy a per-tool relay for production use.
+- Keep `OPENAI_BASE_URL` and `OPENAI_API_KEY` only on trusted server infrastructure.
+
+Local development:
+- This repo includes a minimal relay server at `scripts/local-relay.mjs`.
+- It exposes `GET /healthz`, `POST /v1/auth/login`, and `POST /v1/tools/:toolSlug/responses`.
+- It can be run with `npm run relay:server` or `npm run relay:local`.
 
 ## Alt-Text Best Practice (Short Principles)
 - Context matters more than literal description.
@@ -40,7 +54,7 @@ Authoritative guidance:
 - https://www.w3.org/WAI/tutorials/images/decision-tree/
 
 ## Data Privacy & Security
-Running the plugin sends image data to a third‑party AI service to generate text. Assume processing happens outside your local environment. Do not use this plugin for confidential, embargoed, or sensitive imagery.
+Running the plugin sends image data to the shared relay, which then calls SW API Proxy (`/proxy/v1/responses`) server-side. Assume processing happens outside your local environment. Do not use this plugin for confidential, embargoed, or sensitive imagery.
 
 ## Appropriate Use
 Best for:

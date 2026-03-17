@@ -15,7 +15,6 @@ function getUnsupportedAnnotationReason(node: SceneNode): string {
 
 async function resolveAltTextCategoryId(): Promise<string | null> {
   try {
-    // @ts-expect-error annotations is proposed API
     const categories = await figma.annotations.getAnnotationCategoriesAsync();
     const existing = categories.find(
       (category: { label?: string; id?: string }) =>
@@ -30,7 +29,6 @@ async function resolveAltTextCategoryId(): Promise<string | null> {
   }
 
   try {
-    // @ts-expect-error annotations is proposed API
     const created = await figma.annotations.addAnnotationCategoryAsync({
       label: ALT_TEXT_CATEGORY_NAME,
       color: "blue",
@@ -66,7 +64,6 @@ export async function writeAltText(
   } else {
     const categoryId = await resolveAltTextCategoryId();
     try {
-      // @ts-expect-error annotations is proposed API
       node.annotations = categoryId ? [{ label: alt, categoryId }] : [{ label: alt }];
       annotationOk = true;
       annotationFailureReason = null;

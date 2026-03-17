@@ -42,28 +42,42 @@ export type RunSummary = {
   skipped: SkippedItem[];
 };
 
+export type RelayAuthState = {
+  isAuthenticated: boolean;
+  isExpired: boolean;
+  email: string | null;
+  expiresAt: string | null;
+};
+
+export type RelayLoginResponse = {
+  token: string;
+  expiresAt: string;
+};
+
+export type StoredRelaySession = RelayLoginResponse & {
+  email: string;
+};
+
 export type UiToPluginMessage =
   | { type: "ui-ready" }
   | { type: "scan-selection" }
-  | { type: "save-api-key"; apiKey: string }
-  | { type: "validate-api-key"; apiKey: string; model: string }
-  | { type: "reset-api-key" }
-  | { type: "start-generate"; model: string; onlyFailed: boolean }
+  | { type: "relay-login"; email: string; password: string }
+  | { type: "relay-logout" }
+  | { type: "start-generate"; onlyFailed: boolean }
   | { type: "stop-generate" };
 
 export type PluginToUiMessage =
+  | { type: "relay-auth-state"; auth: RelayAuthState }
   | { type: "selection-report"; report: SelectionReport }
-  | { type: "api-key-status"; saved: boolean; valid: boolean }
-  | { type: "cooldown-status"; untilDate: string | null }
   | { type: "run-start"; total: number }
   | { type: "run-progress"; done: number; total: number; status: string }
   | { type: "run-complete"; summary: RunSummary }
   | { type: "run-failed"; summary: RunSummary }
   | { type: "warning"; message: string };
 
-export type GeminiConfig = {
-  apiKey: string;
+export type RelayConfig = {
   model: string;
+  sessionToken: string;
 };
 
 export type RateLimitInfo = {
@@ -74,7 +88,7 @@ export type RateLimitInfo = {
   message?: string;
 };
 
-export type GeminiResponse = {
+export type RelayResponse = {
   nodeId: string;
   alt: string;
   rate?: RateLimitInfo;

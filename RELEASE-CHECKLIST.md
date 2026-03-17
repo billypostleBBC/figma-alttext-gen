@@ -2,18 +2,27 @@
 
 ## Before Publish
 - [ ] Update `manifest.json` with the assigned Figma plugin ID.
-- [ ] Confirm `networkAccess.allowedDomains` includes `https://generativelanguage.googleapis.com`.
+- [ ] Build with `RELAY_BASE_URL` set to the full shared relay responses URL for this tool.
+- [ ] Confirm `RELAY_BASE_URL` is not `localhost` for the distributed build.
+- [ ] Confirm the shared relay URL includes `/v1/tools/<tool-slug>/responses`.
+- [ ] Confirm `networkAccess.allowedDomains` matches the relay origin.
 - [ ] Ensure `package.json` version is incremented.
 - [ ] Add a release entry to `RELEASE-NOTES.md`.
 - [ ] Run `npm run build`.
 - [ ] Spot-check `dist/code.js` and `ui/index.html` are updated.
 
 ## Pilot QA
+- [ ] Relay sign-in works with BBC email + shared relay password.
+- [ ] Returned relay session is reused after reopening the plugin until expiry.
+- [ ] Expired or invalid relay session forces sign-in again.
 - [ ] Single image fill selection generates alt text.
 - [ ] Multiple selections: only image fills processed; others skipped with reasons.
 - [ ] Mixed fills are skipped with reason.
-- [ ] Invalid API key shows a clear error and allows re-entry.
-- [ ] Rate limit shows a cooldown message and recovers after reset.
+- [ ] Missing `RELAY_BASE_URL` build config shows a clear configuration error.
+- [ ] Shared relay `GET /healthz` returns `{ "ok": true }`.
+- [ ] Relay is backed by SW API Proxy `POST /proxy/v1/responses`, not a raw provider key in the plugin.
+- [ ] Distributed client is configured with a shared relay URL, not a proxy bearer token.
+- [ ] Relay `401` / `403` / `429` errors surface clear, actionable warnings.
 - [ ] Cancel mid-run stops generation and UI recovers.
 - [ ] Large batch updates progress and remains responsive.
 

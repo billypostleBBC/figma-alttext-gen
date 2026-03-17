@@ -1,11 +1,14 @@
-/*
-Notes:
-- The UI provides a field to paste the Gemini API key.
-- When the user clicks "Save & Validate", the key is saved in figma.clientStorage
-  under the key "geminiApiKey" and a validation flag is stored in "geminiApiKeyValid".
-*/
-import { GeminiConfig, GeminiResponse, ProcessableItem, RateLimitInfo } from "./types";
+import {
+  ProcessableItem,
+  RateLimitInfo,
+  RelayConfig,
+  RelayLoginResponse,
+  RelayResponse,
+} from "./types";
 
+declare const RELAY_BASE_URL: string;
+
+const RELAY_BASE_URL_PLACEHOLDER = "__RELAY_URL_NOT_CONFIGURED__";
 const DEFAULT_TIMEOUT_MS = 25000;
 const RETRYABLE_STATUS = new Set([429, 503]);
 const PER_IMAGE_OUTPUT_TOKENS = 512;
@@ -23,6 +26,16 @@ export const IGNORE_NAMES = [
   "Rectangle",
   "Rectangle 1",
 ];
+
+type RelayUrls = {
+  authLoginUrl: string;
+  responsesUrl: string;
+};
+
+type RateAwareError = Error & {
+  rateInfo?: RateLimitInfo | null;
+  status?: number;
+};
 
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -54,6 +67,17 @@ function parseResetSeconds(value: string | null): number | null {
   return Math.max(0, Math.round(numeric));
 }
 
+function parseRetryAfter(headers: Headers | null | undefined): number | null {
+  const retryAfter = readHeader(headers, ["retry-after"]);
+  if (!retryAfter) return null;
+  const seconds = Number(retryAfter);
+  if (Number.isFinite(seconds)) return Math.max(0, Math.round(seconds));
+  const dateMs = Date.parse(retryAfter);
+  if (Number.isNaN(dateMs)) return null;
+  const deltaSeconds = Math.round((dateMs - Date.now()) / 1000);
+  return Math.max(0, deltaSeconds);
+}
+
 function extractRateLimitInfo(headers: Headers | null | undefined): RateLimitInfo | null {
   const remaining = parseHeaderNumber(
     readHeader(headers, [
@@ -81,20 +105,11 @@ function extractRateLimitInfo(headers: Headers | null | undefined): RateLimitInf
   };
 }
 
-function parseRetryAfter(headers: Headers | null | undefined): number | null {
-  const retryAfter = readHeader(headers, ["retry-after"]);
-  if (!retryAfter) return null;
-  const seconds = Number(retryAfter);
-  if (Number.isFinite(seconds)) return Math.max(0, Math.round(seconds));
-  const dateMs = Date.parse(retryAfter);
-  if (Number.isNaN(dateMs)) return null;
-  const deltaSeconds = Math.round((dateMs - Date.now()) / 1000);
-  return Math.max(0, deltaSeconds);
-}
-
 function bytesToBase64(bytes: Uint8Array): string {
-  // Prefer Figma's base64 encoder when available to avoid missing btoa in some runtimes.
-  const figmaAny = typeof figma !== "undefined" ? (figma as unknown as { base64Encode?: (b: Uint8Array) => string }) : null;
+  const figmaAny =
+    typeof figma !== "undefined"
+      ? (figma as unknown as { base64Encode?: (b: Uint8Array) => string })
+      : null;
   if (figmaAny?.base64Encode) {
     return figmaAny.base64Encode(bytes);
   }
@@ -112,6 +127,51 @@ function bytesToBase64(bytes: Uint8Array): string {
 
 function formatMb(bytes: number): string {
   return (bytes / 1_000_000).toFixed(2);
+}
+
+function extractOrigin(url: string): string {
+  const match = url.match(/^(https?:\/\/[^/]+)/i);
+  if (!match || !match[1]) {
+    throw new Error(`Relay URL is invalid: ${url}`);
+  }
+  return match[1];
+}
+
+function resolveRelayUrls(): RelayUrls {
+  const configured =
+    typeof RELAY_BASE_URL === "string" && RELAY_BASE_URL.trim()
+      ? RELAY_BASE_URL.trim()
+      : RELAY_BASE_URL_PLACEHOLDER;
+
+  if (configured.includes("__")) {
+    throw new Error(
+      "Relay URL is not configured. Rebuild with RELAY_BASE_URL set to your backend relay."
+    );
+  }
+
+  // Figma plugin runtime can be missing URL parsing APIs; keep validation explicit.
+  if (!/^https?:\/\//i.test(configured)) {
+    throw new Error(`Relay URL is invalid: ${configured}`);
+  }
+
+  const withoutScheme = configured.replace(/^https?:\/\//i, "");
+  if (!withoutScheme || withoutScheme.startsWith("/") || withoutScheme.startsWith(".")) {
+    throw new Error(`Relay URL is invalid: ${configured}`);
+  }
+
+  const normalized = configured.replace(/\/+$/, "");
+  const origin = extractOrigin(normalized);
+
+  if (/\/v1\/tools\/[^/]+\/responses$/i.test(normalized) || /\/responses$/i.test(normalized)) {
+    return {
+      authLoginUrl: `${origin}/v1/auth/login`,
+      responsesUrl: normalized,
+    };
+  }
+
+  throw new Error(
+    "Relay URL must be the full relay responses URL, for example https://relay.example.com/v1/tools/alt-text-generator-relay/responses."
+  );
 }
 
 export function assertImagePayloadSize(bytes: Uint8Array): void {
@@ -140,6 +200,7 @@ async function fetchWithRetry(
     if (controller) {
       timeoutId = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
     }
+
     try {
       const fetchPromise = controller
         ? fetch(url, { ...options, signal: controller.signal })
@@ -155,20 +216,20 @@ async function fetchWithRetry(
               );
             }),
           ]);
+
       if (timeoutId) clearTimeout(timeoutId);
+
       if (RETRYABLE_STATUS.has(res.status) && attempt < retries) {
-        let backoff = 500 * Math.pow(2, attempt) + Math.floor(Math.random() * 250);
-        if (res.status === 429) {
-          const retryAfter = res.headers.get("retry-after");
-          const retryAfterSeconds = retryAfter ? Number(retryAfter) : NaN;
-          if (!Number.isNaN(retryAfterSeconds) && retryAfterSeconds > 0) {
-            backoff = retryAfterSeconds * 1000;
-          }
-        }
+        const retryAfterSeconds = parseRetryAfter(res.headers);
+        const backoff =
+          retryAfterSeconds != null
+            ? retryAfterSeconds * 1000
+            : 500 * Math.pow(2, attempt) + Math.floor(Math.random() * 250);
         await sleep(backoff);
         attempt += 1;
         continue;
       }
+
       return res;
     } catch (err) {
       if (timeoutId) clearTimeout(timeoutId);
@@ -218,156 +279,247 @@ function buildPrompt(item: ProcessableItem, ignoreNames: string[]): string {
     "- for icons, ensure the meaning or action is clear without nearby text",
   ];
 
-  return [
-    ...baseLines,
-    "Return only the alt text. Do not include JSON or markdown.",
-  ]
+  return [...baseLines, "Return only the alt text. Do not include JSON or markdown."]
     .filter(Boolean)
     .join("\n");
 }
 
+function maybeString(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value : null;
+}
+
 function extractResponseText(data: any): string | null {
-  const candidate = data?.candidates?.[0];
-  const parts = candidate?.content?.parts;
-  if (Array.isArray(parts)) {
-    const textParts = parts
-      .map((p: any) => (typeof p?.text === "string" ? p.text : ""))
-      .filter(Boolean);
-    if (textParts.length > 0) {
-      return textParts.join("");
+  const direct = maybeString(data?.output_text);
+  if (direct) return direct;
+
+  const output = data?.output;
+  if (Array.isArray(output)) {
+    const parts: string[] = [];
+    for (const item of output) {
+      const content = item?.content;
+      if (!Array.isArray(content)) continue;
+      for (const chunk of content) {
+        const text = maybeString(chunk?.text) || maybeString(chunk?.output_text);
+        if (text) parts.push(text);
+      }
     }
+    if (parts.length > 0) return parts.join(" ");
   }
 
-  const directText = candidate?.content?.text;
-  if (typeof directText === "string" && directText.trim()) return directText;
-
-  const topText = data?.text;
-  if (typeof topText === "string" && topText.trim()) return topText;
+  const nested = data?.response;
+  if (nested && nested !== data) {
+    const nestedText = extractResponseText(nested);
+    if (nestedText) return nestedText;
+  }
 
   return null;
 }
 
-export async function validateApiKey(config: GeminiConfig): Promise<boolean> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${config.model}:generateContent?key=${config.apiKey}`;
+function safeJsonParse(text: string): any | null {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
 
-  const body = {
-    contents: [
-      {
-        parts: [{ text: "Return only the text: ok" }],
-      },
-    ],
-  };
+function getRelayErrorBaseMessage(body: string): {
+  baseMessage: string;
+  code?: string;
+  parsed: any | null;
+} {
+  const parsed = safeJsonParse(body);
+  const baseMessage =
+    (typeof parsed?.message === "string" && parsed.message) ||
+    (typeof parsed?.error?.message === "string" && parsed.error.message) ||
+    body ||
+    "Unknown relay error";
+  const code = (parsed?.error as string | undefined) || (parsed?.code as string | undefined);
 
+  return { baseMessage, code, parsed };
+}
+
+function buildRelayLoginError(status: number, body: string, headers: Headers): RateAwareError {
+  const { baseMessage, parsed } = getRelayErrorBaseMessage(body);
+  const retryAfterSeconds =
+    parseRetryAfter(headers) ??
+    (typeof parsed?.details?.retryAfterSeconds === "number"
+      ? parsed.details.retryAfterSeconds
+      : null);
+
+  const error = new Error(baseMessage) as RateAwareError;
+  error.status = status;
+
+  if (status === 400) {
+    error.message = "Relay login request was invalid. Enter your BBC email and relay password.";
+    return error;
+  }
+
+  if (status === 401) {
+    error.message = "Relay login failed. Use your BBC email and the shared relay password.";
+    return error;
+  }
+
+  if (status === 429) {
+    error.message =
+      retryAfterSeconds != null
+        ? `Relay login is temporarily rate limited. Retry in about ${retryAfterSeconds}s.`
+        : "Relay login is temporarily rate limited. Retry shortly.";
+    return error;
+  }
+
+  error.message = `Relay login failed (${status}): ${baseMessage}`;
+  return error;
+}
+
+function buildRelayError(status: number, body: string, headers: Headers): RateAwareError {
+  const { baseMessage, code, parsed } = getRelayErrorBaseMessage(body);
+  const retryAfterSeconds =
+    parseRetryAfter(headers) ??
+    (typeof parsed?.details?.retryAfterSeconds === "number"
+      ? parsed.details.retryAfterSeconds
+      : null);
+
+  const error = new Error(baseMessage) as RateAwareError;
+  const rateInfo = extractRateLimitInfo(headers);
+  error.status = status;
+
+  if (status === 401) {
+    error.message = "Relay session is missing, invalid, or expired (401). Sign in again.";
+    return error;
+  }
+
+  if (status === 403) {
+    if (code === "token_cap_exceeded") {
+      error.message =
+        "Relay quota reached (403 token cap exceeded). Try later or contact the API admin.";
+    } else {
+      error.message =
+        "Relay access denied (403). Ensure proxy project key and permissions are active.";
+    }
+    return error;
+  }
+
+  if (status === 429) {
+    error.message =
+      retryAfterSeconds != null
+        ? `Relay rate limit exceeded (429). Retry in about ${retryAfterSeconds}s.`
+        : "Relay rate limit exceeded (429). Retry shortly.";
+    error.rateInfo = {
+      ...rateInfo,
+      resetSeconds: retryAfterSeconds ?? rateInfo?.resetSeconds ?? null,
+      source: retryAfterSeconds != null ? "retry-after" : rateInfo?.source,
+      message: baseMessage,
+    };
+    return error;
+  }
+
+  error.message = `Relay error ${status}: ${baseMessage}`;
+  return error;
+}
+
+export async function loginToRelay(
+  email: string,
+  password: string
+): Promise<RelayLoginResponse> {
+  const trimmedEmail = email.trim().toLowerCase();
+  const trimmedPassword = password.trim();
+  if (!trimmedEmail || !trimmedPassword) {
+    throw new Error("Relay login requires both email and password.");
+  }
+
+  const { authLoginUrl } = resolveRelayUrls();
   const res = await fetchWithRetry(
-    url,
+    authLoginUrl,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+      body: JSON.stringify({
+        email: trimmedEmail,
+        password: trimmedPassword,
+      }),
     },
     1
   );
 
-  return res.ok;
+  if (!res.ok) {
+    const text = await res.text();
+    throw buildRelayLoginError(res.status, text, res.headers);
+  }
+
+  const data = await res.json().catch(() => null);
+  const token = maybeString(data?.token);
+  const expiresAt = maybeString(data?.expiresAt);
+  const expiresAtMs = expiresAt ? Date.parse(expiresAt) : Number.NaN;
+
+  if (!token || !token.startsWith("st.")) {
+    throw new Error("Relay login returned an invalid session token.");
+  }
+  if (!expiresAt || Number.isNaN(expiresAtMs)) {
+    throw new Error("Relay login returned an invalid session expiry.");
+  }
+
+  return { token, expiresAt };
 }
 
 export async function generateAltText(
   item: ProcessableItem,
-  config: GeminiConfig
-): Promise<GeminiResponse> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${config.model}:generateContent?key=${config.apiKey}`;
-
+  config: RelayConfig
+): Promise<RelayResponse> {
   assertImagePayloadSize(item.imageBytes);
+
   const imageBase64 = bytesToBase64(item.imageBytes);
   const prompt = buildPrompt(item, IGNORE_NAMES);
+  const { responsesUrl } = resolveRelayUrls();
 
   const body = {
-    contents: [
+    model: config.model,
+    input: [
       {
-        parts: [
-          { text: prompt },
-          {
-            inline_data: {
-              mime_type: "image/png",
-              data: imageBase64,
-            },
-          },
+        role: "user",
+        content: [
+          { type: "input_text", text: prompt },
+          { type: "input_image", image_url: `data:image/png;base64,${imageBase64}` },
         ],
       },
     ],
-    generationConfig: {
-      temperature: 0,
-      maxOutputTokens: PER_IMAGE_OUTPUT_TOKENS,
-    },
+    temperature: 0,
+    max_output_tokens: PER_IMAGE_OUTPUT_TOKENS,
   };
 
   const res = await fetchWithRetry(
-    url,
+    responsesUrl,
     {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        Authorization: `Bearer ${config.sessionToken}`,
+        "Content-Type": "application/json",
+      },
       body: JSON.stringify(body),
     },
-    3
+    2
   );
 
   if (!res.ok) {
-    const rateInfo = extractRateLimitInfo(res.headers);
     const text = await res.text();
-    if (res.status === 429) {
-      const retryAfterSeconds = parseRetryAfter(res.headers);
-      const retryDelay = parseRetryDelaySeconds(text);
-      const errorMessage = extractErrorMessage(text);
-      const resetSeconds = retryAfterSeconds ?? retryDelay ?? rateInfo?.resetSeconds ?? null;
-      const rateError = new Error(
-        retryDelay
-          ? `Gemini rate limit exceeded. Retry in ${retryDelay}s.`
-          : "Gemini rate limit exceeded. Please wait and retry."
-      );
-      const mergedRateInfo: RateLimitInfo | null =
-        rateInfo || resetSeconds != null
-          ? {
-              ...rateInfo,
-              resetSeconds,
-              source: retryAfterSeconds ? "retry-after" : rateInfo?.source,
-              message: errorMessage ?? rateInfo?.message,
-            }
-          : null;
-      if (!mergedRateInfo && errorMessage) {
-        (rateError as { rateInfo?: RateLimitInfo | null }).rateInfo = {
-          message: errorMessage,
-          source: "error-message",
-        };
-      } else {
-        (rateError as { rateInfo?: RateLimitInfo | null }).rateInfo = mergedRateInfo;
-      }
-      if (retryDelay) {
-        throw rateError;
-      }
-      throw rateError;
-    }
-    throw new Error(`Gemini error ${res.status}: ${text}`);
+    throw buildRelayError(res.status, text, res.headers);
   }
 
   const rateInfo = extractRateLimitInfo(res.headers);
-  const data = await res.json();
+  const data = await res.json().catch(() => null);
+  if (!data || typeof data !== "object") {
+    throw new Error("Relay returned an invalid JSON response.");
+  }
+
   const text = extractResponseText(data);
-  if (typeof text !== "string") {
-    const finishReason = data?.candidates?.[0]?.finishReason;
-    console.warn("[Gemini] Missing text in response", {
-      nodeId: item.nodeId,
-      finishReason,
-      raw: data,
-    });
-    throw new Error(
-      `Gemini response missing text${finishReason ? ` (finishReason: ${finishReason})` : ""}`
-    );
+  if (!text) {
+    throw new Error("Relay response missing text output.");
   }
 
   const alt = normalizeAltText(text);
   if (!alt) {
     const snippet = text.slice(0, 200).replace(/\s+/g, " ").trim();
-    throw new Error(`Gemini response was empty: ${snippet || "empty"}`);
+    throw new Error(`Relay response was empty: ${snippet || "empty"}`);
   }
 
   return { nodeId: item.nodeId, alt: alt.trim(), rate: rateInfo || undefined };
@@ -444,73 +596,4 @@ function normalizeAltText(text: string): string | null {
     .trim();
   if (!alt) return null;
   return alt;
-}
-
-function safeJsonParse(text: string): GeminiResponse {
-  const cleaned = text
-    .replace(/^\uFEFF/, "") // drop BOM
-    .replace(/[“”]/g, '"')
-    .replace(/[‘’]/g, "'");
-
-  try {
-    return JSON.parse(cleaned);
-  } catch {
-    // Remove trailing commas before } or ]
-    const noTrailingCommas = cleaned.replace(/,\s*([}\]])/g, "$1");
-    try {
-      return JSON.parse(noTrailingCommas);
-    } catch {
-      const snippet = cleaned.slice(0, 300).replace(/\s+/g, " ").trim();
-      throw new Error(`Gemini response was not valid JSON: ${snippet || "empty"}`);
-    }
-  }
-}
-
-function safeJsonParseAny(text: string): unknown {
-  const cleaned = text
-    .replace(/^\uFEFF/, "") // drop BOM
-    .replace(/[“”]/g, '"')
-    .replace(/[‘’]/g, "'");
-
-  try {
-    return JSON.parse(cleaned);
-  } catch {
-    const noTrailingCommas = cleaned.replace(/,\s*([}\]])/g, "$1");
-    try {
-      return JSON.parse(noTrailingCommas);
-    } catch {
-      const snippet = cleaned.slice(0, 300).replace(/\s+/g, " ").trim();
-      throw new Error(`Gemini response was not valid JSON: ${snippet || "empty"}`);
-    }
-  }
-}
-
-function parseRetryDelaySeconds(text: string): number | null {
-  try {
-    const data = JSON.parse(text);
-    const retryInfo = data?.error?.details?.find?.(
-      (d: any) => d?.["@type"] === "type.googleapis.com/google.rpc.RetryInfo"
-    );
-    const delay = retryInfo?.retryDelay;
-    if (typeof delay === "string") {
-      const match = delay.match(/(\d+(?:\.\d+)?)s/);
-      if (match) return Math.ceil(Number(match[1]));
-    }
-  } catch {
-    // fall through to regex
-  }
-
-  const match = text.match(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/);
-  if (match) return Math.ceil(Number(match[1]));
-  return null;
-}
-
-function extractErrorMessage(text: string): string | null {
-  try {
-    const data = JSON.parse(text);
-    const message = data?.error?.message;
-    return typeof message === "string" && message.trim() ? message.trim() : null;
-  } catch {
-    return null;
-  }
 }

@@ -6,12 +6,12 @@ A Figma plugin that generates alt text for selected image nodes and writes it ba
 ## Key entrypoints
 - manifest: manifest.json
 - plugin controller (Figma sandbox): src/code.ts
-- UI (iframe): src/ui.(ts|tsx|html)
+- UI (iframe): ui/ui.ts + ui/index.template.html
 
 ## Data flow (important)
 1) UI triggers generate request → postMessage to code.ts
 2) code.ts collects selection + exports image bytes (or retrieves fills)
-3) code.ts calls provider (Gemini/OpenAI/etc)
+3) code.ts calls the backend relay, which calls SW API Proxy server-side
 4) code.ts writes alt text back to nodes + notifies UI
 
 ## Commands
