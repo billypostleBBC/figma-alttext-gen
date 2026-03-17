@@ -14,9 +14,6 @@
         <div>
           <h1>Alt Text Generator</h1>
         </div>
-        <div class="header-actions">
-          <button id="resetKeyBtn" class="danger reset-btn">Reset API</button>
-        </div>
       </header>
 
       <section id="completionBanner" class="banner hidden">
@@ -24,24 +21,38 @@
         <button id="completionBannerClose" class="ghost">Dismiss</button>
       </section>
 
-      <section id="cooldownBanner" class="banner banner-warning hidden">
-        <span id="cooldownBannerText">Rate limit hit. Try again tomorrow.</span>
+      <section id="relayBanner" class="banner banner-warning hidden">
+        <span id="relayBannerText">Relay configuration or access issue detected.</span>
       </section>
 
-      <section id="modelApiPanel" class="panel">
-        <div class="field">
-          <label for="modelInput">Model</label>
-          <input id="modelInput" type="text" value="gemini-2.5-flash" />
-        </div>
-        <div id="apiKeySection" class="api-section">
-          <div class="field api-body">
-            <label for="apiKeyInput">Gemini API Key</label>
-            <input id="apiKeyInput" type="password" placeholder="Paste key" />
-            <div class="row">
-              <button id="validateKeyBtn" class="primary">Save</button>
-              <span id="keyStatus" class="status">Not validated</span>
-            </div>
+      <section class="panel">
+        <div class="auth-header">
+          <div>
+            <h2>Relay Access</h2>
+            <p id="authHelper" class="sub">
+              Sign in with your BBC email and the shared relay password to enable generation.
+            </p>
           </div>
+          <span id="authBadge" class="auth-badge">Signed out</span>
+        </div>
+
+        <div id="authForm">
+          <form id="loginForm" class="auth-form">
+            <div class="field">
+              <label for="emailInput">BBC email</label>
+              <input id="emailInput" type="email" placeholder="name@bbc.co.uk" autocomplete="email" />
+            </div>
+            <div class="field">
+              <label for="passwordInput">Shared relay password</label>
+              <input id="passwordInput" type="password" placeholder="Enter password" />
+            </div>
+            <button id="loginBtn" type="submit" class="primary">Sign in to relay</button>
+          </form>
+        </div>
+
+        <div id="authSession" class="hidden">
+          <p id="authSessionText" class="session-copy"></p>
+          <button id="logoutBtn" class="ghost">Sign out</button>
         </div>
       </section>
 

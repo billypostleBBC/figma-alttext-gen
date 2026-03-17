@@ -1,71 +1,84 @@
 "use strict";
 (() => {
   // ui/ui.ts
-  function initUI() {
-    const generateBtn = document.getElementById("generateBtn");
-    const retryBtn = document.getElementById("retryBtn");
-    const stopBtn = document.getElementById("stopBtn");
-    const validateKeyBtn = document.getElementById("validateKeyBtn");
-    const resetKeyBtn = document.getElementById("resetKeyBtn");
-    const apiKeyInput = document.getElementById("apiKeyInput");
-    const modelInput = document.getElementById("modelInput");
-    const keyStatus = document.getElementById("keyStatus");
-    const apiKeySection = document.getElementById("apiKeySection");
-    const modelApiPanel = document.getElementById("modelApiPanel");
-    const gateCheckbox = document.getElementById("gateCheckbox");
-    const processableCount = document.getElementById("processableCount");
-    const skippedCount = document.getElementById("skippedCount");
-    const skippedList = document.getElementById("skippedList");
-    const running = document.getElementById("running");
-    const preflight = document.getElementById("preflight");
-    const completion = document.getElementById("completion");
-    const warnings = document.getElementById("warnings");
-    const completionBanner = document.getElementById("completionBanner");
-    const completionBannerText = document.getElementById(
-      "completionBannerText"
-    );
-    const completionBannerClose = document.getElementById(
-      "completionBannerClose"
-    );
-    const cooldownBanner = document.getElementById("cooldownBanner");
-    const cooldownBannerText = document.getElementById(
-      "cooldownBannerText"
-    );
-    const progressBar = document.getElementById("progressBar");
-    const progressText = document.getElementById("progressText");
-    const statusTicker = document.getElementById("statusTicker");
-    const completionSummary = document.getElementById("completionSummary");
-    const completionReport = document.getElementById("completionReport");
-    const warningList = document.getElementById("warningList");
-    if (!generateBtn || !retryBtn || !stopBtn || !validateKeyBtn || !apiKeyInput || !modelInput || !keyStatus || !modelApiPanel || !gateCheckbox || !processableCount || !skippedCount || !skippedList || !running || !preflight || !completion || !warnings || !completionBanner || !completionBannerText || !progressBar || !progressText || !statusTicker || !completionSummary || !completionReport || !warningList || !cooldownBanner || !cooldownBannerText) {
-      console.error("[AltText UI] Missing required DOM nodes");
-      return;
+  var DEFAULT_AUTH_STATE = {
+    isAuthenticated: false,
+    isExpired: false,
+    email: null,
+    expiresAt: null
+  };
+  function requireElement(id) {
+    const element = document.getElementById(id);
+    if (!element) {
+      throw new Error(`[AltText UI] Missing required DOM node: ${id}`);
     }
+    return element;
+  }
+  function initUI() {
+    const loginForm = requireElement("loginForm");
+    const emailInput = requireElement("emailInput");
+    const passwordInput = requireElement("passwordInput");
+    const loginBtn = requireElement("loginBtn");
+    const logoutBtn = requireElement("logoutBtn");
+    const authForm = requireElement("authForm");
+    const authSession = requireElement("authSession");
+    const authHelper = requireElement("authHelper");
+    const authBadge = requireElement("authBadge");
+    const authSessionText = requireElement("authSessionText");
+    const generateBtn = requireElement("generateBtn");
+    const retryBtn = requireElement("retryBtn");
+    const stopBtn = requireElement("stopBtn");
+    const gateCheckbox = requireElement("gateCheckbox");
+    const processableCount = requireElement("processableCount");
+    const skippedCount = requireElement("skippedCount");
+    const skippedList = requireElement("skippedList");
+    const running = requireElement("running");
+    const preflight = requireElement("preflight");
+    const completion = requireElement("completion");
+    const warnings = requireElement("warnings");
+    const completionBanner = requireElement("completionBanner");
+    const completionBannerText = requireElement("completionBannerText");
+    const completionBannerClose = requireElement("completionBannerClose");
+    const relayBanner = requireElement("relayBanner");
+    const relayBannerText = requireElement("relayBannerText");
+    const progressBar = requireElement("progressBar");
+    const progressText = requireElement("progressText");
+    const statusTicker = requireElement("statusTicker");
+    const completionSummary = requireElement("completionSummary");
+    const completionReport = requireElement("completionReport");
+    const warningList = requireElement("warningList");
+    let currentAuth = DEFAULT_AUTH_STATE;
     let currentReport = { processable: [], skipped: [] };
-    let apiKeySaved = false;
-    let apiKeyValid = false;
-    let lastSummary = null;
+    let authBusy = false;
+    let pendingLogin = false;
     let bannerTimeout = null;
-    let cooldownUntilDate = null;
     function postMessage(message) {
       parent.postMessage({ pluginMessage: message }, "*");
     }
-    function toDateKey(date) {
-      const year = date.getFullYear();
-      const month = String(date.getMonth() + 1).padStart(2, "0");
-      const day = String(date.getDate()).padStart(2, "0");
-      return `${year}-${month}-${day}`;
-    }
-    function isCooldownActive() {
-      if (!cooldownUntilDate) return false;
-      const today = toDateKey(/* @__PURE__ */ new Date());
-      return today < cooldownUntilDate;
+    function formatExpiry(expiresAt) {
+      if (!expiresAt) return "unknown expiry";
+      const date = new Date(expiresAt);
+      if (Number.isNaN(date.getTime())) return "unknown expiry";
+      return date.toLocaleString(void 0, {
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        month: "short"
+      });
     }
     function updateGenerateButton() {
       const processable = currentReport.processable.length > 0;
       const gate = gateCheckbox.checked;
-      const cooldownActive = isCooldownActive();
-      generateBtn.disabled = !(processable && gate && apiKeyValid && !cooldownActive);
+      generateBtn.disabled = !(processable && gate && currentAuth.isAuthenticated && !authBusy);
+      retryBtn.disabled = !currentAuth.isAuthenticated;
+    }
+    function setAuthBusyState(isBusy) {
+      authBusy = isBusy;
+      emailInput.disabled = isBusy || currentAuth.isAuthenticated;
+      passwordInput.disabled = isBusy || currentAuth.isAuthenticated;
+      loginBtn.disabled = isBusy || currentAuth.isAuthenticated;
+      logoutBtn.disabled = isBusy || !currentAuth.isAuthenticated;
+      updateGenerateButton();
     }
     function setState(state) {
       const isRunning = state === "running";
@@ -90,12 +103,13 @@
         hideCompletionBanner();
       }, 6e3);
     }
-    function renderCooldownBanner() {
-      if (isCooldownActive()) {
-        cooldownBanner.classList.remove("hidden");
-      } else {
-        cooldownBanner.classList.add("hidden");
+    function setRelayBanner(message) {
+      if (!message) {
+        relayBanner.classList.add("hidden");
+        return;
       }
+      relayBannerText.textContent = message;
+      relayBanner.classList.remove("hidden");
     }
     function renderSkipped(list) {
       if (list.length === 0) {
@@ -128,95 +142,123 @@
     function renderReport(container, summary) {
       if (summary.failed.length === 0) {
         container.textContent = "All nodes processed successfully.";
-      } else {
-        container.textContent = "";
-        for (const f of summary.failed) {
-          const row = document.createElement("div");
-          row.className = "report-line";
-          const label = f.label || f.nodeId;
-          row.textContent = `${label} \u2014 ${f.reason}`;
-          container.appendChild(row);
-        }
+        return;
+      }
+      container.textContent = "";
+      for (const failure of summary.failed) {
+        const row = document.createElement("div");
+        row.className = "report-line";
+        row.textContent = `${failure.label || failure.nodeId} \u2014 ${failure.reason}`;
+        container.appendChild(row);
       }
     }
+    function renderAuth() {
+      authForm.classList.toggle("hidden", currentAuth.isAuthenticated);
+      authSession.classList.toggle("hidden", !currentAuth.isAuthenticated);
+      if (currentAuth.isAuthenticated) {
+        authBadge.textContent = "Signed in";
+        authBadge.className = "auth-badge auth-badge-success";
+        authHelper.textContent = "Relay access is ready for generation.";
+        authSessionText.textContent = `${currentAuth.email || "Relay session"} active until ${formatExpiry(currentAuth.expiresAt)}.`;
+        setRelayBanner(null);
+      } else if (currentAuth.isExpired) {
+        authBadge.textContent = "Expired";
+        authBadge.className = "auth-badge auth-badge-warning";
+        authHelper.textContent = "Saved relay session expired. Sign in again with your BBC email and the shared relay password.";
+        authSessionText.textContent = "";
+        if (currentAuth.email) {
+          emailInput.value = currentAuth.email;
+        }
+      } else {
+        authBadge.textContent = "Signed out";
+        authBadge.className = "auth-badge";
+        authHelper.textContent = "Sign in with your BBC email and the shared relay password to enable generation.";
+        authSessionText.textContent = "";
+        if (currentAuth.email) {
+          emailInput.value = currentAuth.email;
+        }
+      }
+      setAuthBusyState(authBusy);
+    }
+    loginForm.onsubmit = (event) => {
+      event.preventDefault();
+      const email = emailInput.value.trim();
+      const password = passwordInput.value.trim();
+      if (!email || !password) {
+        setRelayBanner("Enter your BBC email and the shared relay password.");
+        return;
+      }
+      pendingLogin = true;
+      setRelayBanner(null);
+      setAuthBusyState(true);
+      postMessage({ type: "relay-login", email, password });
+    };
+    logoutBtn.onclick = () => {
+      pendingLogin = false;
+      setRelayBanner(null);
+      postMessage({ type: "relay-logout" });
+    };
     generateBtn.onclick = () => {
       setState("running");
       completion.classList.add("hidden");
       hideCompletionBanner();
-      postMessage({ type: "start-generate", model: modelInput.value.trim(), onlyFailed: false });
+      setRelayBanner(null);
+      postMessage({ type: "start-generate", onlyFailed: false });
     };
     retryBtn.onclick = () => {
       setState("running");
       hideCompletionBanner();
-      postMessage({ type: "start-generate", model: modelInput.value.trim(), onlyFailed: true });
+      setRelayBanner(null);
+      postMessage({ type: "start-generate", onlyFailed: true });
     };
     stopBtn.onclick = () => {
       postMessage({ type: "stop-generate" });
     };
-    if (resetKeyBtn) {
-      resetKeyBtn.onclick = () => {
-        const confirmed = window.confirm(
-          "Resetting will remove the saved API key. You will need to add and validate a key again."
-        );
-        if (!confirmed) return;
-        apiKeyInput.value = "";
-        postMessage({ type: "reset-api-key" });
-      };
-    }
-    if (completionBannerClose) {
-      completionBannerClose.onclick = () => hideCompletionBanner();
-    }
-    validateKeyBtn.onclick = () => {
-      postMessage({
-        type: "validate-api-key",
-        apiKey: apiKeyInput.value.trim(),
-        model: modelInput.value.trim()
-      });
-    };
+    completionBannerClose.onclick = () => hideCompletionBanner();
     gateCheckbox.onchange = updateGenerateButton;
-    renderCooldownBanner();
-    updateGenerateButton();
     window.onmessage = (event) => {
       const msg = event.data.pluginMessage;
       if (!msg) return;
+      if (msg.type === "relay-auth-state") {
+        const wasAuthenticated = currentAuth.isAuthenticated;
+        currentAuth = msg.auth;
+        renderAuth();
+        setAuthBusyState(false);
+        if (pendingLogin && currentAuth.isAuthenticated) {
+          pendingLogin = false;
+          passwordInput.value = "";
+          showCompletionBanner("Relay signed in.");
+        } else if (!currentAuth.isAuthenticated) {
+          pendingLogin = false;
+        }
+        if (currentAuth.isExpired && !wasAuthenticated) {
+          setRelayBanner("Saved relay session expired. Sign in again.");
+        }
+        updateGenerateButton();
+        return;
+      }
       if (msg.type === "selection-report") {
         currentReport = msg.report;
         processableCount.textContent = String(currentReport.processable.length);
         skippedCount.textContent = String(currentReport.skipped.length);
         renderSkipped(currentReport.skipped);
         updateGenerateButton();
-      }
-      if (msg.type === "api-key-status") {
-        apiKeySaved = msg.saved;
-        apiKeyValid = msg.valid;
-        const statusText = apiKeyValid ? "Validated" : apiKeySaved ? "Saved (not validated)" : "Not saved";
-        keyStatus.textContent = statusText;
-        if (apiKeySection) apiKeySection.classList.toggle("hidden", apiKeyValid);
-        if (modelApiPanel) modelApiPanel.classList.toggle("hidden", apiKeyValid);
-        if (apiKeyValid) {
-          apiKeyInput.value = "";
-        }
-        renderCooldownBanner();
-        updateGenerateButton();
-      }
-      if (msg.type === "cooldown-status") {
-        cooldownUntilDate = msg.untilDate;
-        renderCooldownBanner();
-        updateGenerateButton();
+        return;
       }
       if (msg.type === "run-start") {
         progressBar.style.width = "0%";
         progressText.textContent = `0/${msg.total}`;
         statusTicker.textContent = "Starting";
+        return;
       }
       if (msg.type === "run-progress") {
         const pct = msg.total === 0 ? 0 : Math.round(msg.done / msg.total * 100);
         progressBar.style.width = `${pct}%`;
         progressText.textContent = `${msg.done}/${msg.total}`;
         statusTicker.textContent = msg.status;
+        return;
       }
       if (msg.type === "run-complete") {
-        lastSummary = msg.summary;
         completionSummary.textContent = `${msg.summary.annotated} annotated. ${msg.summary.failed.length} failed.`;
         skippedCount.textContent = String(msg.summary.skipped.length);
         renderSkipped(msg.summary.skipped);
@@ -226,14 +268,15 @@
         showCompletionBanner(
           `Completed: ${msg.summary.annotated} annotated, ${msg.summary.failed.length} failed.`
         );
+        return;
       }
       if (msg.type === "run-failed") {
-        lastSummary = msg.summary;
         skippedCount.textContent = String(msg.summary.skipped.length);
         renderSkipped(msg.summary.skipped);
         renderReport(completionReport, msg.summary);
         retryBtn.classList.toggle("hidden", msg.summary.failed.length === 0);
         setState("completion");
+        return;
       }
       if (msg.type === "warning") {
         warnings.classList.remove("hidden");
@@ -241,12 +284,13 @@
         line.className = "warning-line";
         line.textContent = msg.message;
         warningList.appendChild(line);
+        if (msg.message.toLowerCase().includes("relay")) {
+          setRelayBanner(msg.message);
+        }
       }
     };
-    window.setInterval(() => {
-      renderCooldownBanner();
-      updateGenerateButton();
-    }, 6e4);
+    renderAuth();
+    updateGenerateButton();
     postMessage({ type: "ui-ready" });
     postMessage({ type: "scan-selection" });
   }

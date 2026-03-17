@@ -1,29 +1,21 @@
 import {
   AltFailure,
-  GeminiConfig,
-  GeminiResponse,
   PluginToUiMessage,
   ProcessableItem,
-  RateLimitInfo,
+  RelayAuthState,
+  RelayConfig,
+  RelayResponse,
   SelectionReport,
+  StoredRelaySession,
   UiToPluginMessage,
 } from "./types";
-import {
-  clearApiKey,
-  clearCooldownUntilDate,
-  getApiKey,
-  getApiKeyValid,
-  getCooldownUntilDate,
-  getModel,
-  setApiKey,
-  setApiKeyValid,
-  setCooldownUntilDate,
-  setModel,
-} from "./storage";
-import { generateAltText, MAX_IMAGE_BYTES, validateApiKey } from "./gemini";
+import { generateAltText, loginToRelay, MAX_IMAGE_BYTES } from "./relay";
 import { writeAltText, writePluginData } from "./annotate";
 
-figma.showUI(__html__, { width: 420, height: 640, themeColors: true });
+const FIXED_MODEL = "gpt-4.1-mini";
+const RELAY_SESSION_STORAGE_KEY = "relaySession";
+
+figma.showUI(__html__, { width: 420, height: 760, themeColors: true });
 
 let lastReport: SelectionReport | null = null;
 let lastFailed: AltFailure[] = [];
@@ -32,9 +24,108 @@ let warnedAnnotation = false;
 let selectionRefreshTimer: number | null = null;
 let selectionRefreshInFlight = false;
 let selectionRefreshQueued = false;
+let relayAuthState: RelayAuthState = {
+  isAuthenticated: false,
+  isExpired: false,
+  email: null,
+  expiresAt: null,
+};
 
 function post(message: PluginToUiMessage) {
   figma.ui.postMessage(message);
+}
+
+function buildSignedOutAuthState(partial?: Partial<RelayAuthState>): RelayAuthState {
+  return {
+    isAuthenticated: false,
+    isExpired: false,
+    email: null,
+    expiresAt: null,
+    ...partial,
+  };
+}
+
+function isStoredRelaySession(value: unknown): value is StoredRelaySession {
+  if (!value || typeof value !== "object") return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.email === "string" &&
+    typeof candidate.expiresAt === "string" &&
+    typeof candidate.token === "string" &&
+    candidate.token.startsWith("st.")
+  );
+}
+
+function parseExpiryMs(expiresAt: string): number | null {
+  const timestamp = Date.parse(expiresAt);
+  return Number.isNaN(timestamp) ? null : timestamp;
+}
+
+async function clearStoredRelaySession() {
+  await figma.clientStorage.setAsync(RELAY_SESSION_STORAGE_KEY, null);
+}
+
+async function saveStoredRelaySession(session: StoredRelaySession) {
+  await figma.clientStorage.setAsync(RELAY_SESSION_STORAGE_KEY, session);
+}
+
+async function readStoredRelaySession(): Promise<{
+  auth: RelayAuthState;
+  session: StoredRelaySession | null;
+}> {
+  const stored = await figma.clientStorage.getAsync(RELAY_SESSION_STORAGE_KEY);
+  if (!isStoredRelaySession(stored)) {
+    if (stored != null) {
+      await clearStoredRelaySession();
+    }
+    return {
+      auth: buildSignedOutAuthState(),
+      session: null,
+    };
+  }
+
+  const expiresAtMs = parseExpiryMs(stored.expiresAt);
+  if (expiresAtMs == null) {
+    await clearStoredRelaySession();
+    return {
+      auth: buildSignedOutAuthState(),
+      session: null,
+    };
+  }
+
+  if (expiresAtMs <= Date.now()) {
+    await clearStoredRelaySession();
+    return {
+      auth: buildSignedOutAuthState({
+        isExpired: true,
+        email: stored.email,
+        expiresAt: stored.expiresAt,
+      }),
+      session: null,
+    };
+  }
+
+  return {
+    auth: {
+      isAuthenticated: true,
+      isExpired: false,
+      email: stored.email,
+      expiresAt: stored.expiresAt,
+    },
+    session: stored,
+  };
+}
+
+async function syncRelayAuthState(): Promise<StoredRelaySession | null> {
+  const { auth, session } = await readStoredRelaySession();
+  relayAuthState = auth;
+  post({ type: "relay-auth-state", auth });
+  return session;
+}
+
+function getErrorStatus(error: unknown): number | null {
+  const status = (error as { status?: unknown } | null)?.status;
+  return typeof status === "number" ? status : null;
 }
 
 function getFrameName(node: SceneNode): string | undefined {
@@ -65,7 +156,6 @@ async function analyzeSelection(): Promise<SelectionReport> {
         continue;
       }
 
-      // @ts-expect-error fills is a union with figma.mixed
       const fills = node.fills;
       if (fills === figma.mixed) {
         skipped.push({
@@ -175,25 +265,6 @@ function scheduleSelectionRefresh() {
   }, 150) as unknown as number;
 }
 
-function toDateKey(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-function getTomorrowDateKey(): string {
-  const date = new Date();
-  date.setDate(date.getDate() + 1);
-  return toDateKey(date);
-}
-
-function isCooldownActive(untilDate: string | null): boolean {
-  if (!untilDate) return false;
-  const today = toDateKey(new Date());
-  return today < untilDate;
-}
-
 const DOWNSAMPLE_INITIAL_LONG_EDGE = 1600;
 const DOWNSAMPLE_MIN_LONG_EDGE = 768;
 const DOWNSAMPLE_FACTOR = 0.75;
@@ -237,7 +308,7 @@ function formatMb(bytes: number): string {
   return (bytes / 1_000_000).toFixed(2);
 }
 
-async function prepareImageForGemini(item: ProcessableItem): Promise<Uint8Array> {
+async function prepareImageForRelay(item: ProcessableItem): Promise<Uint8Array> {
   if (item.imageBytes.length <= MAX_IMAGE_BYTES) {
     return item.imageBytes;
   }
@@ -289,18 +360,16 @@ async function prepareImageForGemini(item: ProcessableItem): Promise<Uint8Array>
   );
 }
 
-async function runGeneration(model: string, onlyFailed: boolean) {
+async function runGeneration(onlyFailed: boolean) {
   if (!lastReport) return;
 
-  const apiKey = await getApiKey();
-  if (!apiKey) return;
-
-  const cooldownUntil = await getCooldownUntilDate();
-  if (isCooldownActive(cooldownUntil)) {
-    post({ type: "cooldown-status", untilDate: cooldownUntil });
+  const session = await syncRelayAuthState();
+  if (!session) {
     post({
       type: "warning",
-      message: "Rate limit hit. Please wait until tomorrow to generate again.",
+      message: relayAuthState.isExpired
+        ? "Saved relay session expired. Sign in again before generating alt text."
+        : "Sign in to the relay before generating alt text.",
     });
     return;
   }
@@ -313,13 +382,14 @@ async function runGeneration(model: string, onlyFailed: boolean) {
   post({ type: "run-start", total });
 
   cancelFlag = false;
-  const config: GeminiConfig = { apiKey, model };
+  const config: RelayConfig = { model: FIXED_MODEL, sessionToken: session.token };
 
   const failures: AltFailure[] = [];
   let annotated = 0;
   let done = 0;
   let warnedDownsampled = false;
-
+  let stopReason: string | null = null;
+  const warningKeys = new Set<string>();
   const processedIds = new Set<string>();
 
   const indexById = new Map<string, number>();
@@ -337,21 +407,40 @@ async function runGeneration(model: string, onlyFailed: boolean) {
     failures.push({ nodeId: item.nodeId, reason, label: formatLabel(item) });
   }
 
-  async function handleRateStatusFromError(err: unknown) {
-    const rateInfo = (err as { rateInfo?: RateLimitInfo | null })?.rateInfo ?? null;
-    const message = err instanceof Error ? err.message : String(err);
-    const looksRateLimited =
-      message.toLowerCase().includes("rate limit") || message.includes("429");
-    if (rateInfo || looksRateLimited) {
-      const untilDate = getTomorrowDateKey();
-      await setCooldownUntilDate(untilDate);
-      post({ type: "cooldown-status", untilDate });
-      cancelFlag = true;
-    }
-    return { rateInfo, looksRateLimited, message };
+  function postWarningOnce(key: string, message: string) {
+    if (warningKeys.has(key)) return;
+    warningKeys.add(key);
+    post({ type: "warning", message });
   }
 
-  async function processResponseForItem(item: ProcessableItem, res: GeminiResponse) {
+  async function handleRelayAuthFailure() {
+    await clearStoredRelaySession();
+    await syncRelayAuthState();
+    const warningMessage =
+      "Relay session expired or was rejected. Sign in again before retrying.";
+    postWarningOnce("relay-401", warningMessage);
+    stopReason = warningMessage;
+    return warningMessage;
+  }
+
+  function postRelayWarning(message: string, status: number | null) {
+    if (status === 401 || message.includes("(401)")) {
+      postWarningOnce("relay-401", "Relay session expired or was rejected. Sign in again.");
+      return;
+    }
+    if (status === 403 || message.includes("(403)")) {
+      postWarningOnce(
+        "relay-403",
+        "Relay access was denied or quota was reached. Contact the StoryWorks API admin."
+      );
+      return;
+    }
+    if (status === 429 || message.includes("(429)")) {
+      postWarningOnce("relay-429", "Relay rate limit hit. Wait briefly and retry.");
+    }
+  }
+
+  async function processResponseForItem(item: ProcessableItem, res: RelayResponse) {
     const node = (await figma.getNodeByIdAsync(item.nodeId)) as SceneNode | null;
     if (!node) {
       markFailure(item, "Node no longer exists");
@@ -362,7 +451,7 @@ async function runGeneration(model: string, onlyFailed: boolean) {
 
     const altText = res.alt.trim();
     if (!altText) {
-      markFailure(item, "Gemini returned empty alt");
+      markFailure(item, "Relay returned empty alt");
       done += 1;
       post({ type: "run-progress", done, total, status: `Empty alt ${item.nodeId}` });
       return;
@@ -373,7 +462,7 @@ async function runGeneration(model: string, onlyFailed: boolean) {
       altText
     );
     void annotationFailureReason;
-    writePluginData(node, altText, model);
+    writePluginData(node, altText, FIXED_MODEL);
     annotated += 1;
 
     if (!annotationOk && !warnedAnnotation) {
@@ -396,10 +485,10 @@ async function runGeneration(model: string, onlyFailed: boolean) {
   }
 
   for (const item of itemsSource) {
-    if (cancelFlag) break;
+    if (cancelFlag || stopReason) break;
     processedIds.add(item.nodeId);
     try {
-      const preparedBytes = await prepareImageForGemini(item);
+      const preparedBytes = await prepareImageForRelay(item);
       if (!warnedDownsampled && preparedBytes !== item.imageBytes) {
         warnedDownsampled = true;
         post({
@@ -410,10 +499,28 @@ async function runGeneration(model: string, onlyFailed: boolean) {
       const res = await generateAltText({ ...item, imageBytes: preparedBytes }, config);
       await processResponseForItem(item, res);
     } catch (err) {
-      const { message } = await handleRateStatusFromError(err);
-      markFailure(item, message);
+      const message = err instanceof Error ? err.message : String(err);
+      const status = getErrorStatus(err);
+      if (status === 401) {
+        const authFailureMessage = await handleRelayAuthFailure();
+        markFailure(item, authFailureMessage);
+      } else {
+        postRelayWarning(message, status);
+        markFailure(item, message);
+      }
       done += 1;
       post({ type: "run-progress", done, total, status: `Failed ${item.nodeId}` });
+    }
+  }
+
+  if (stopReason) {
+    const remaining = itemsSource.filter((i) => !processedIds.has(i.nodeId));
+    for (const item of remaining) {
+      markFailure(item, stopReason);
+    }
+    if (done < total) {
+      done = total;
+      post({ type: "run-progress", done, total, status: "Stopped" });
     }
   }
 
@@ -437,57 +544,28 @@ async function runGeneration(model: string, onlyFailed: boolean) {
 figma.ui.onmessage = async (msg: UiToPluginMessage) => {
   try {
     if (msg.type === "ui-ready") {
-      const apiKey = await getApiKey();
-      const valid = await getApiKeyValid();
-      const model = (await getModel()) || "gemini-2.5-flash";
-      let cooldownUntil = await getCooldownUntilDate();
-      if (!isCooldownActive(cooldownUntil)) {
-        await clearCooldownUntilDate();
-        cooldownUntil = null;
-      }
-      post({ type: "api-key-status", saved: Boolean(apiKey), valid: Boolean(valid) });
-      post({ type: "cooldown-status", untilDate: cooldownUntil });
+      await syncRelayAuthState();
       post({ type: "selection-report", report: { processable: [], skipped: [] } });
-      if (model) {
-        // persist default
-        await setModel(model);
-      }
     }
 
     if (msg.type === "scan-selection") {
       await refreshSelectionReport();
     }
 
-    if (msg.type === "save-api-key") {
-      await setApiKey(msg.apiKey);
-      await setApiKeyValid(false);
-      await clearCooldownUntilDate();
-      post({ type: "api-key-status", saved: true, valid: false });
-      post({ type: "cooldown-status", untilDate: null });
+    if (msg.type === "relay-login") {
+      const email = msg.email.trim().toLowerCase();
+      const session = await loginToRelay(email, msg.password);
+      await saveStoredRelaySession({ ...session, email });
+      await syncRelayAuthState();
     }
 
-    if (msg.type === "validate-api-key") {
-      const config: GeminiConfig = { apiKey: msg.apiKey, model: msg.model };
-      const valid = await validateApiKey(config);
-      await setApiKey(msg.apiKey);
-      await setApiKeyValid(valid);
-      await setModel(msg.model);
-      await clearCooldownUntilDate();
-      post({ type: "api-key-status", saved: true, valid });
-      post({ type: "cooldown-status", untilDate: null });
-    }
-
-    if (msg.type === "reset-api-key") {
-      await clearApiKey();
-      await clearCooldownUntilDate();
-      post({ type: "api-key-status", saved: false, valid: false });
-      post({ type: "cooldown-status", untilDate: null });
+    if (msg.type === "relay-logout") {
+      await clearStoredRelaySession();
+      await syncRelayAuthState();
     }
 
     if (msg.type === "start-generate") {
-      const model = msg.model || "gemini-2.5-flash";
-      await setModel(model);
-      await runGeneration(model, msg.onlyFailed);
+      await runGeneration(msg.onlyFailed);
     }
 
     if (msg.type === "stop-generate") {
@@ -495,6 +573,19 @@ figma.ui.onmessage = async (msg: UiToPluginMessage) => {
     }
   } catch (err) {
     console.error("[AltText] onmessage error", err);
+    const message = err instanceof Error ? err.message : String(err);
+
+    if (msg.type === "relay-login" || msg.type === "relay-logout" || msg.type === "ui-ready") {
+      await syncRelayAuthState();
+      post({ type: "warning", message });
+      return;
+    }
+
+    if (msg.type === "scan-selection") {
+      post({ type: "warning", message });
+      return;
+    }
+
     post({
       type: "run-complete",
       summary: {
@@ -502,7 +593,7 @@ figma.ui.onmessage = async (msg: UiToPluginMessage) => {
         failed: [
           {
             nodeId: "PLUGIN",
-            reason: `Unhandled error: ${String(err)}`,
+            reason: `Unhandled error: ${message}`,
             label: "Plugin error",
           },
         ],
