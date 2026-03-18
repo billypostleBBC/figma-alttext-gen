@@ -243,7 +243,6 @@
           ]
         }
       ],
-      temperature: 0,
       max_output_tokens: PER_IMAGE_OUTPUT_TOKENS
     };
   }
@@ -576,7 +575,7 @@
   }
 
   // src/code.ts
-  var FIXED_MODEL = "gpt-4.1-mini";
+  var FIXED_MODEL = "gpt-5-mini";
   var RELAY_SESSION_STORAGE_KEY = "relaySession";
   var UI_WIDTH = 420;
   var UI_DEFAULT_HEIGHT = 360;

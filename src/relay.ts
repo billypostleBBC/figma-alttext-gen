@@ -289,7 +289,6 @@ function buildResponsesRequestBody(model: string, imageBase64: string) {
         ],
       },
     ],
-    temperature: 0,
     max_output_tokens: PER_IMAGE_OUTPUT_TOKENS,
   };
 }

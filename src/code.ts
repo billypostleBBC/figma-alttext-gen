@@ -18,7 +18,7 @@ import {
 } from "./relay";
 import { writeAltText, writePluginData } from "./annotate";
 
-const FIXED_MODEL = "gpt-4.1-mini";
+const FIXED_MODEL = "gpt-5-mini";
 const RELAY_SESSION_STORAGE_KEY = "relaySession";
 const UI_WIDTH = 420;
 const UI_DEFAULT_HEIGHT = 360;
