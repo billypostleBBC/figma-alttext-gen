@@ -25,20 +25,23 @@
   var RELAY_BASE_URL_PLACEHOLDER = "__RELAY_URL_NOT_CONFIGURED__";
   var DEFAULT_TIMEOUT_MS = 25e3;
   var RETRYABLE_STATUS = /* @__PURE__ */ new Set([429, 503]);
-  var PER_IMAGE_OUTPUT_TOKENS = 512;
+  var PER_IMAGE_OUTPUT_TOKENS = 1024;
   var MAX_IMAGE_BYTES = 15e5;
+  var MAX_RELAY_REQUEST_BODY_BYTES = 95e4;
   var MAX_BASE64_CHARS = Math.ceil(MAX_IMAGE_BYTES * 4 / 3);
-  var IGNORE_NAMES = [
-    "BackgroundImage",
-    "Image/Video",
-    "Image",
-    "Article Image",
-    "Frame",
-    "Frame 1",
-    "Frame 2",
-    "Rectangle",
-    "Rectangle 1"
-  ];
+  var ALT_TEXT_SYSTEM_PROMPT = [
+    "You write alt text for design-stage images.",
+    "Your job is to help a blind or low-vision person picture what is visibly present in the image.",
+    "Use only what is directly visible in the image.",
+    "Treat node names, frame names, filenames, source URLs, and surrounding marketing context as unreliable hints, not facts.",
+    "Never identify a hotel, venue, brand, location, product, or campaign unless that exact information is clearly visible in the image itself.",
+    "Never copy likely source captions, stock descriptions, or marketing copy.",
+    "Describe literal visual content only: the main subject, setting, notable objects, materials, colors, lighting, composition, and any obvious action.",
+    "Prefer concrete nouns and visible details over interpretation.",
+    "Avoid promotional or subjective wording such as grand, luxurious, upscale, elegant, welcoming, stunning, premium, beautiful, or sophisticated.",
+    "If something cannot be confirmed from the image alone, describe it generically.",
+    "Return one sentence of plain text only."
+  ].join("\n");
   function sleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
@@ -118,6 +121,12 @@
   function formatMb(bytes) {
     return (bytes / 1e6).toFixed(2);
   }
+  function measureUtf8Bytes(text) {
+    if (typeof TextEncoder !== "undefined") {
+      return new TextEncoder().encode(text).length;
+    }
+    return unescape(encodeURIComponent(text)).length;
+  }
   function extractOrigin(url) {
     const match = url.match(/^(https?:\/\/[^/]+)/i);
     if (!match || !match[1]) {
@@ -126,7 +135,7 @@
     return match[1];
   }
   function resolveRelayUrls() {
-    const configured = "https://5z97x9cmtm.eu-west-2.awsapprunner.com/v1/tools/alt-text-gen/responses".trim() ? "https://5z97x9cmtm.eu-west-2.awsapprunner.com/v1/tools/alt-text-gen/responses".trim() : RELAY_BASE_URL_PLACEHOLDER;
+    const configured = "https://5z97x9cmtm.eu-west-2.awsapprunner.com/v1/tools/figma-alt-text/responses".trim() ? "https://5z97x9cmtm.eu-west-2.awsapprunner.com/v1/tools/figma-alt-text/responses".trim() : RELAY_BASE_URL_PLACEHOLDER;
     if (configured.includes("__")) {
       throw new Error(
         "Relay URL is not configured. Rebuild with RELAY_BASE_URL set to your backend relay."
@@ -148,7 +157,7 @@
       };
     }
     throw new Error(
-      "Relay URL must be the full relay responses URL, for example https://relay.example.com/v1/tools/alt-text-generator-relay/responses."
+      "Relay URL must be the full relay responses URL, for example https://5z97x9cmtm.eu-west-2.awsapprunner.com/v1/tools/figma-alt-text/responses."
     );
   }
   function assertImagePayloadSize(bytes) {
@@ -205,36 +214,43 @@
     }
     throw lastError != null ? lastError : new Error("Unknown fetch error");
   }
-  function buildPrompt(item, ignoreNames) {
-    const name = item.nodeName && !ignoreNames.includes(item.nodeName) ? item.nodeName : "";
-    const frame = item.frameName && !ignoreNames.includes(item.frameName) ? item.frameName : "";
-    const contextParts = [];
-    if (name) contextParts.push(`nodeName: ${name}`);
-    if (frame) contextParts.push(`frameName: ${frame}`);
-    const context = contextParts.length ? `Context: ${contextParts.join(", ")}.` : "";
-    const ignoreLine = `ignoreNames: ${JSON.stringify(ignoreNames)}. If nodeName or frameName is in this list, ignore it.`;
+  function buildPrompt() {
     const baseLines = [
-      "You are generating short, plain alt text for a design image.",
-      "Think of reading the page aloud over the phone: describe purpose or function, not visuals.",
-      `nodeId: ${item.nodeId}`,
-      context,
-      ignoreLine,
+      "Write alt text for the provided image.",
+      "Describe only what can be directly seen so a blind or low-vision user can picture the scene.",
       "Constraints:",
       "- alt must be a single sentence",
-      "- alt must be 8-12 words minimum and rich in detail",
-      "- include key subject, action, and context",
-      "- aim for 80-125 characters",
-      "- minimum 30-40 characters",
-      "- maximum about 250 characters",
-      "- no formatting, no quotes inside the alt",
-      "- put the most important information first",
-      "- keep it concise; if it needs more than a short phrase/sentence, it is too long",
-      "- use punctuation for clarity",
-      "- avoid words like 'image', 'picture', or 'icon' unless needed for disambiguation",
-      "- for logos, use '<Brand> logo'",
-      "- for icons, ensure the meaning or action is clear without nearby text"
+      "- usually 16-32 words; shorter is acceptable for simple logos or icons",
+      "- aim for roughly 110-220 characters when the image has meaningful detail",
+      "- put the most important visual information first",
+      "- include 2-4 concrete visible details such as objects, materials, colors, lighting, or background elements",
+      "- mention visible text only when it is legible and important",
+      "- avoid 'image of', 'photo of', filler verbs, and any marketing language",
+      "- do not include quotes, markdown, JSON, or labels like 'alt text:'"
     ];
     return [...baseLines, "Return only the alt text. Do not include JSON or markdown."].filter(Boolean).join("\n");
+  }
+  function buildResponsesRequestBody(model, imageBase64) {
+    return {
+      model,
+      instructions: ALT_TEXT_SYSTEM_PROMPT,
+      input: [
+        {
+          role: "user",
+          content: [
+            { type: "input_text", text: buildPrompt() },
+            { type: "input_image", image_url: `data:image/png;base64,${imageBase64}` }
+          ]
+        }
+      ],
+      temperature: 0,
+      max_output_tokens: PER_IMAGE_OUTPUT_TOKENS
+    };
+  }
+  function estimateRelayRequestBodyBytes(bytes, model) {
+    const imageBase64 = bytesToBase64(bytes);
+    const body = buildResponsesRequestBody(model, imageBase64);
+    return measureUtf8Bytes(JSON.stringify(body));
   }
   function maybeString(value) {
     return typeof value === "string" && value.trim() ? value : null;
@@ -298,7 +314,7 @@
     return error;
   }
   function buildRelayError(status, body, headers) {
-    var _a, _b, _c;
+    var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q;
     const { baseMessage, code, parsed } = getRelayErrorBaseMessage(body);
     const retryAfterSeconds = (_b = parseRetryAfter(headers)) != null ? _b : typeof ((_a = parsed == null ? void 0 : parsed.details) == null ? void 0 : _a.retryAfterSeconds) === "number" ? parsed.details.retryAfterSeconds : null;
     const error = new Error(baseMessage);
@@ -311,8 +327,14 @@
     if (status === 403) {
       if (code === "token_cap_exceeded") {
         error.message = "Relay quota reached (403 token cap exceeded). Try later or contact the API admin.";
+      } else if (baseMessage === "Tool is inactive") {
+        error.message = "Relay access denied (403). Tool is inactive in the proxy admin dashboard.";
+      } else if (baseMessage === "Project is inactive") {
+        error.message = "Relay access denied (403). Project is inactive in the proxy admin dashboard.";
+      } else if (baseMessage === "No active API key for project") {
+        error.message = "Relay access denied (403). No active OpenAI API key is set for the project.";
       } else {
-        error.message = "Relay access denied (403). Ensure proxy project key and permissions are active.";
+        error.message = `Relay access denied (403). ${baseMessage}`;
       }
       return error;
     }
@@ -323,6 +345,29 @@
         source: retryAfterSeconds != null ? "retry-after" : rateInfo == null ? void 0 : rateInfo.source,
         message: baseMessage
       });
+      return error;
+    }
+    if (status === 502) {
+      const upstreamStatus = typeof ((_d = parsed == null ? void 0 : parsed.details) == null ? void 0 : _d.status) === "number" ? parsed.details.status : null;
+      const upstreamMessage = maybeString((_g = (_f = (_e = parsed == null ? void 0 : parsed.details) == null ? void 0 : _e.upstream) == null ? void 0 : _f.error) == null ? void 0 : _g.message) || maybeString((_i = (_h = parsed == null ? void 0 : parsed.details) == null ? void 0 : _h.upstream) == null ? void 0 : _i.message) || maybeString((_l = (_k = (_j = parsed == null ? void 0 : parsed.details) == null ? void 0 : _j.upstream) == null ? void 0 : _k.error) == null ? void 0 : _l.code);
+      const upstreamCode = maybeString((_o = (_n = (_m = parsed == null ? void 0 : parsed.details) == null ? void 0 : _m.upstream) == null ? void 0 : _n.error) == null ? void 0 : _o.code) || maybeString((_q = (_p = parsed == null ? void 0 : parsed.details) == null ? void 0 : _p.upstream) == null ? void 0 : _q.code);
+      const normalizedUpstreamMessage = upstreamMessage ? upstreamMessage.toLowerCase() : "";
+      const missingModelRequestScope = normalizedUpstreamMessage.includes("missing scopes: model.request") || normalizedUpstreamMessage.includes("missing scope: model.request");
+      const insufficientPermissions = normalizedUpstreamMessage.includes("insufficient permissions") || upstreamCode === "insufficient_permissions";
+      if (baseMessage.toLowerCase().includes("openai request failed")) {
+        if (upstreamStatus === 401 && missingModelRequestScope) {
+          error.message = "Relay upstream failed (502). The OpenAI project key is missing required scopes. Set Model capabilities to Request and Responses API to Write, or use an unrestricted project key.";
+          return error;
+        }
+        if (upstreamStatus === 401 && insufficientPermissions) {
+          error.message = "Relay upstream failed (502). The OpenAI project key or its owning project role does not allow model requests. Verify Model capabilities=Request, Responses API=Write, and that the key owner is a Project Member or Owner.";
+          return error;
+        }
+        const upstreamDetail = [upstreamStatus ? `OpenAI ${upstreamStatus}` : null, upstreamMessage].filter(Boolean).join(": ");
+        error.message = upstreamDetail ? `Relay upstream failed (502). ${upstreamDetail}` : "Relay upstream failed (502). Check the admin-side provider key or proxy credentials and retry.";
+      } else {
+        error.message = `Relay upstream failed (502). Check proxy/provider configuration and retry. ${baseMessage}`;
+      }
       return error;
     }
     error.message = `Relay error ${status}: ${baseMessage}`;
@@ -366,22 +411,8 @@
   async function generateAltText(item, config) {
     assertImagePayloadSize(item.imageBytes);
     const imageBase64 = bytesToBase64(item.imageBytes);
-    const prompt = buildPrompt(item, IGNORE_NAMES);
     const { responsesUrl } = resolveRelayUrls();
-    const body = {
-      model: config.model,
-      input: [
-        {
-          role: "user",
-          content: [
-            { type: "input_text", text: prompt },
-            { type: "input_image", image_url: `data:image/png;base64,${imageBase64}` }
-          ]
-        }
-      ],
-      temperature: 0,
-      max_output_tokens: PER_IMAGE_OUTPUT_TOKENS
-    };
+    const body = buildResponsesRequestBody(config.model, imageBase64);
     const res = await fetchWithRetry(
       responsesUrl,
       {
@@ -547,7 +578,11 @@
   // src/code.ts
   var FIXED_MODEL = "gpt-4.1-mini";
   var RELAY_SESSION_STORAGE_KEY = "relaySession";
-  figma.showUI(__html__, { width: 420, height: 760, themeColors: true });
+  var UI_WIDTH = 420;
+  var UI_DEFAULT_HEIGHT = 360;
+  var UI_MIN_HEIGHT = 240;
+  var UI_MAX_HEIGHT = 900;
+  figma.showUI(__html__, { width: UI_WIDTH, height: UI_DEFAULT_HEIGHT, themeColors: true });
   var lastReport = null;
   var lastFailed = [];
   var cancelFlag = false;
@@ -563,6 +598,13 @@
   };
   function post(message) {
     figma.ui.postMessage(message);
+  }
+  function postWarning(key, scope, message) {
+    post({ type: "warning", key, scope, message });
+  }
+  function clampUiHeight(height) {
+    if (!Number.isFinite(height)) return UI_DEFAULT_HEIGHT;
+    return Math.min(UI_MAX_HEIGHT, Math.max(UI_MIN_HEIGHT, Math.round(height)));
   }
   function buildSignedOutAuthState(partial) {
     return __spreadValues({
@@ -761,8 +803,9 @@
       void refreshSelectionReport();
     }, 150);
   }
-  var DOWNSAMPLE_INITIAL_LONG_EDGE = 1600;
-  var DOWNSAMPLE_MIN_LONG_EDGE = 768;
+  var TARGET_RELAY_IMAGE_BYTES = 5e5;
+  var DOWNSAMPLE_INITIAL_LONG_EDGE = 600;
+  var DOWNSAMPLE_MIN_LONG_EDGE = 320;
   var DOWNSAMPLE_FACTOR = 0.75;
   function isExportableNode(node) {
     return typeof node.exportAsync === "function";
@@ -776,16 +819,16 @@
     }
     return { width, height };
   }
-  function buildPngExportSettings(dimensions, longEdge) {
+  function buildJpgExportSettings(dimensions, longEdge) {
     if (!dimensions) {
       return {
-        format: "PNG",
+        format: "JPG",
         constraint: { type: "WIDTH", value: longEdge }
       };
     }
     const useWidth = dimensions.width >= dimensions.height;
     return {
-      format: "PNG",
+      format: "JPG",
       constraint: { type: useWidth ? "WIDTH" : "HEIGHT", value: longEdge }
     };
   }
@@ -793,7 +836,13 @@
     return (bytes / 1e6).toFixed(2);
   }
   async function prepareImageForRelay(item) {
-    if (item.imageBytes.length <= MAX_IMAGE_BYTES) {
+    function fitsRelayLimits(bytes) {
+      if (bytes.length > TARGET_RELAY_IMAGE_BYTES || bytes.length > MAX_IMAGE_BYTES) {
+        return false;
+      }
+      return estimateRelayRequestBodyBytes(bytes, FIXED_MODEL) <= MAX_RELAY_REQUEST_BODY_BYTES;
+    }
+    if (fitsRelayLimits(item.imageBytes)) {
       return item.imageBytes;
     }
     const node = await figma.getNodeByIdAsync(item.nodeId);
@@ -814,11 +863,11 @@
       if (!attemptedLongEdges.has(clampedLongEdge)) {
         attemptedLongEdges.add(clampedLongEdge);
         try {
-          lastBytes = await node.exportAsync(buildPngExportSettings(dimensions, clampedLongEdge));
+          lastBytes = await node.exportAsync(buildJpgExportSettings(dimensions, clampedLongEdge));
         } catch (err) {
           throw new Error(`Unable to downsample image: ${String(err)}`);
         }
-        if (lastBytes.length <= MAX_IMAGE_BYTES) {
+        if (fitsRelayLimits(lastBytes)) {
           return lastBytes;
         }
       }
@@ -830,18 +879,20 @@
         targetLongEdge = DOWNSAMPLE_MIN_LONG_EDGE;
       }
     }
+    const estimatedRequestBytes = estimateRelayRequestBodyBytes(lastBytes, FIXED_MODEL);
     throw new Error(
-      `Image payload exceeds limit after downsampling (${formatMb2(lastBytes.length)}MB > 1.5MB). Reduce source size or crop image.`
+      estimatedRequestBytes > MAX_RELAY_REQUEST_BODY_BYTES ? `Image payload exceeds relay request limit after downsampling (${formatMb2(estimatedRequestBytes)}MB > ${formatMb2(MAX_RELAY_REQUEST_BODY_BYTES)}MB). Reduce source size or crop image.` : `Image payload exceeds limit after downsampling (${formatMb2(lastBytes.length)}MB > 1.5MB). Reduce source size or crop image.`
     );
   }
   async function runGeneration(onlyFailed) {
     if (!lastReport) return;
     const session = await syncRelayAuthState();
     if (!session) {
-      post({
-        type: "warning",
-        message: relayAuthState.isExpired ? "Saved relay session expired. Sign in again before generating alt text." : "Sign in to the relay before generating alt text."
-      });
+      postWarning(
+        relayAuthState.isExpired ? "auth-session-expired" : "auth-sign-in-required",
+        "auth",
+        relayAuthState.isExpired ? "Saved BBC:SW AI session expired. Sign in again before generating alt text." : "Sign in to BBC:SW AI before generating alt text."
+      );
       return;
     }
     const itemsSource = onlyFailed ? lastReport.processable.filter((p) => lastFailed.find((f) => f.nodeId === p.nodeId)) : lastReport.processable;
@@ -852,7 +903,6 @@
     const failures = [];
     let annotated = 0;
     let done = 0;
-    let warnedDownsampled = false;
     let stopReason = null;
     const warningKeys = /* @__PURE__ */ new Set();
     const processedIds = /* @__PURE__ */ new Set();
@@ -868,33 +918,78 @@
     function markFailure(item, reason) {
       failures.push({ nodeId: item.nodeId, reason, label: formatLabel(item) });
     }
-    function postWarningOnce(key, message) {
+    function postWarningOnce(key, scope, message) {
       if (warningKeys.has(key)) return;
       warningKeys.add(key);
-      post({ type: "warning", message });
+      postWarning(key, scope, message);
     }
     async function handleRelayAuthFailure() {
       await clearStoredRelaySession();
       await syncRelayAuthState();
-      const warningMessage = "Relay session expired or was rejected. Sign in again before retrying.";
-      postWarningOnce("relay-401", warningMessage);
+      const warningMessage = "BBC:SW AI session expired or was rejected. Sign in again before retrying.";
+      postWarningOnce("relay-401", "auth", warningMessage);
       stopReason = warningMessage;
       return warningMessage;
     }
     function postRelayWarning(message, status) {
       if (status === 401 || message.includes("(401)")) {
-        postWarningOnce("relay-401", "Relay session expired or was rejected. Sign in again.");
+        postWarningOnce(
+          "relay-401",
+          "auth",
+          "BBC:SW AI session expired or was rejected. Sign in again."
+        );
         return;
       }
       if (status === 403 || message.includes("(403)")) {
+        if (message.includes("Tool is inactive")) {
+          postWarningOnce(
+            "relay-tool-inactive",
+            "run",
+            "This build is pointing at a relay tool slug that is inactive. Compare the plugin build RELAY_BASE_URL with the tool's relayResponsesUrl in the proxy admin dashboard."
+          );
+          return;
+        }
+        if (message.includes("Project is inactive")) {
+          postWarningOnce(
+            "relay-project-inactive",
+            "run",
+            "The proxy project behind this tool is inactive. Reactivate the project in the StoryWorks API admin dashboard."
+          );
+          return;
+        }
+        if (message.includes("No active OpenAI API key")) {
+          postWarningOnce(
+            "relay-project-key-missing",
+            "run",
+            "This tool has no active project API key in the proxy admin dashboard."
+          );
+          return;
+        }
+        if (message.includes("token cap exceeded")) {
+          postWarningOnce(
+            "relay-token-cap-exceeded",
+            "run",
+            "BBC:SW AI project token cap was reached. Increase the cap or wait for reset."
+          );
+          return;
+        }
         postWarningOnce(
           "relay-403",
-          "Relay access was denied or quota was reached. Contact the StoryWorks API admin."
+          "run",
+          "BBC:SW AI access was denied or quota was reached. Contact the StoryWorks API admin."
+        );
+        return;
+      }
+      if (status === 413 || message.includes("(413)") || message.toLowerCase().includes("request body is too large")) {
+        postWarningOnce(
+          "relay-413",
+          "run",
+          "Some images are still too large for the shared relay request limit after downsampling. Crop them or reduce source resolution and retry."
         );
         return;
       }
       if (status === 429 || message.includes("(429)")) {
-        postWarningOnce("relay-429", "Relay rate limit hit. Wait briefly and retry.");
+        postWarningOnce("relay-429", "run", "BBC:SW AI rate limit hit. Wait briefly and retry.");
       }
     }
     async function processResponseForItem(item, res) {
@@ -921,15 +1016,17 @@
       annotated += 1;
       if (!annotationOk && !warnedAnnotation) {
         warnedAnnotation = true;
-        post({
-          type: "warning",
-          message: "Unable to write annotations. Run this plugin from Dev Mode to enable annotations. A small ALT label was placed near the node as a fallback."
-        });
+        postWarning(
+          "annotation-dev-mode",
+          "run",
+          "Unable to write annotations. Run this plugin from Dev Mode to enable annotations. A small ALT label was placed near the node as a fallback."
+        );
       } else if (!annotationOk && fallbackLabel) {
-        post({
-          type: "warning",
-          message: "Annotations could not be written. A small ALT label was placed near the node as a fallback."
-        });
+        postWarning(
+          "annotation-fallback-label",
+          "run",
+          "Annotations could not be written. A small ALT label was placed near the node as a fallback."
+        );
       }
       done += 1;
       post({ type: "run-progress", done, total, status: `Processed ${item.nodeId}` });
@@ -939,13 +1036,6 @@
       processedIds.add(item.nodeId);
       try {
         const preparedBytes = await prepareImageForRelay(item);
-        if (!warnedDownsampled && preparedBytes !== item.imageBytes) {
-          warnedDownsampled = true;
-          post({
-            type: "warning",
-            message: "Some large images were downsampled before generation for reliability."
-          });
-        }
         const res = await generateAltText(__spreadProps(__spreadValues({}, item), { imageBytes: preparedBytes }), config);
         await processResponseForItem(item, res);
       } catch (err) {
@@ -992,6 +1082,9 @@
         await syncRelayAuthState();
         post({ type: "selection-report", report: { processable: [], skipped: [] } });
       }
+      if (msg.type === "resize-ui") {
+        figma.ui.resize(UI_WIDTH, clampUiHeight(msg.height));
+      }
       if (msg.type === "scan-selection") {
         await refreshSelectionReport();
       }
@@ -1016,11 +1109,11 @@
       const message = err instanceof Error ? err.message : String(err);
       if (msg.type === "relay-login" || msg.type === "relay-logout" || msg.type === "ui-ready") {
         await syncRelayAuthState();
-        post({ type: "warning", message });
+        postWarning(`auth-${msg.type}-error`, "auth", message);
         return;
       }
       if (msg.type === "scan-selection") {
-        post({ type: "warning", message });
+        postWarning("selection-scan-error", "selection", message);
         return;
       }
       post({

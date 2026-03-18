@@ -9,13 +9,23 @@ import {
   StoredRelaySession,
   UiToPluginMessage,
 } from "./types";
-import { generateAltText, loginToRelay, MAX_IMAGE_BYTES } from "./relay";
+import {
+  estimateRelayRequestBodyBytes,
+  generateAltText,
+  loginToRelay,
+  MAX_IMAGE_BYTES,
+  MAX_RELAY_REQUEST_BODY_BYTES,
+} from "./relay";
 import { writeAltText, writePluginData } from "./annotate";
 
 const FIXED_MODEL = "gpt-4.1-mini";
 const RELAY_SESSION_STORAGE_KEY = "relaySession";
+const UI_WIDTH = 420;
+const UI_DEFAULT_HEIGHT = 360;
+const UI_MIN_HEIGHT = 240;
+const UI_MAX_HEIGHT = 900;
 
-figma.showUI(__html__, { width: 420, height: 760, themeColors: true });
+figma.showUI(__html__, { width: UI_WIDTH, height: UI_DEFAULT_HEIGHT, themeColors: true });
 
 let lastReport: SelectionReport | null = null;
 let lastFailed: AltFailure[] = [];
@@ -33,6 +43,19 @@ let relayAuthState: RelayAuthState = {
 
 function post(message: PluginToUiMessage) {
   figma.ui.postMessage(message);
+}
+
+function postWarning(
+  key: string,
+  scope: "auth" | "run" | "selection" | "system",
+  message: string
+) {
+  post({ type: "warning", key, scope, message });
+}
+
+function clampUiHeight(height: number): number {
+  if (!Number.isFinite(height)) return UI_DEFAULT_HEIGHT;
+  return Math.min(UI_MAX_HEIGHT, Math.max(UI_MIN_HEIGHT, Math.round(height)));
 }
 
 function buildSignedOutAuthState(partial?: Partial<RelayAuthState>): RelayAuthState {
@@ -265,8 +288,9 @@ function scheduleSelectionRefresh() {
   }, 150) as unknown as number;
 }
 
-const DOWNSAMPLE_INITIAL_LONG_EDGE = 1600;
-const DOWNSAMPLE_MIN_LONG_EDGE = 768;
+const TARGET_RELAY_IMAGE_BYTES = 500_000;
+const DOWNSAMPLE_INITIAL_LONG_EDGE = 600;
+const DOWNSAMPLE_MIN_LONG_EDGE = 320;
 const DOWNSAMPLE_FACTOR = 0.75;
 
 type ExportableNode = SceneNode & {
@@ -287,19 +311,19 @@ function getNodeDimensions(node: SceneNode): { width: number; height: number } |
   return { width, height };
 }
 
-function buildPngExportSettings(
+function buildJpgExportSettings(
   dimensions: { width: number; height: number } | null,
   longEdge: number
 ): ExportSettingsImage {
   if (!dimensions) {
     return {
-      format: "PNG",
+      format: "JPG",
       constraint: { type: "WIDTH", value: longEdge },
     };
   }
   const useWidth = dimensions.width >= dimensions.height;
   return {
-    format: "PNG",
+    format: "JPG",
     constraint: { type: useWidth ? "WIDTH" : "HEIGHT", value: longEdge },
   };
 }
@@ -309,7 +333,14 @@ function formatMb(bytes: number): string {
 }
 
 async function prepareImageForRelay(item: ProcessableItem): Promise<Uint8Array> {
-  if (item.imageBytes.length <= MAX_IMAGE_BYTES) {
+  function fitsRelayLimits(bytes: Uint8Array): boolean {
+    if (bytes.length > TARGET_RELAY_IMAGE_BYTES || bytes.length > MAX_IMAGE_BYTES) {
+      return false;
+    }
+    return estimateRelayRequestBodyBytes(bytes, FIXED_MODEL) <= MAX_RELAY_REQUEST_BODY_BYTES;
+  }
+
+  if (fitsRelayLimits(item.imageBytes)) {
     return item.imageBytes;
   }
 
@@ -336,11 +367,11 @@ async function prepareImageForRelay(item: ProcessableItem): Promise<Uint8Array> 
     if (!attemptedLongEdges.has(clampedLongEdge)) {
       attemptedLongEdges.add(clampedLongEdge);
       try {
-        lastBytes = await node.exportAsync(buildPngExportSettings(dimensions, clampedLongEdge));
+        lastBytes = await node.exportAsync(buildJpgExportSettings(dimensions, clampedLongEdge));
       } catch (err) {
         throw new Error(`Unable to downsample image: ${String(err)}`);
       }
-      if (lastBytes.length <= MAX_IMAGE_BYTES) {
+      if (fitsRelayLimits(lastBytes)) {
         return lastBytes;
       }
     }
@@ -355,8 +386,11 @@ async function prepareImageForRelay(item: ProcessableItem): Promise<Uint8Array> 
     }
   }
 
+  const estimatedRequestBytes = estimateRelayRequestBodyBytes(lastBytes, FIXED_MODEL);
   throw new Error(
-    `Image payload exceeds limit after downsampling (${formatMb(lastBytes.length)}MB > 1.5MB). Reduce source size or crop image.`
+    estimatedRequestBytes > MAX_RELAY_REQUEST_BODY_BYTES
+      ? `Image payload exceeds relay request limit after downsampling (${formatMb(estimatedRequestBytes)}MB > ${formatMb(MAX_RELAY_REQUEST_BODY_BYTES)}MB). Reduce source size or crop image.`
+      : `Image payload exceeds limit after downsampling (${formatMb(lastBytes.length)}MB > 1.5MB). Reduce source size or crop image.`
   );
 }
 
@@ -365,12 +399,13 @@ async function runGeneration(onlyFailed: boolean) {
 
   const session = await syncRelayAuthState();
   if (!session) {
-    post({
-      type: "warning",
-      message: relayAuthState.isExpired
-        ? "Saved relay session expired. Sign in again before generating alt text."
-        : "Sign in to the relay before generating alt text.",
-    });
+    postWarning(
+      relayAuthState.isExpired ? "auth-session-expired" : "auth-sign-in-required",
+      "auth",
+      relayAuthState.isExpired
+        ? "Saved BBC:SW AI session expired. Sign in again before generating alt text."
+        : "Sign in to BBC:SW AI before generating alt text."
+    );
     return;
   }
 
@@ -387,7 +422,6 @@ async function runGeneration(onlyFailed: boolean) {
   const failures: AltFailure[] = [];
   let annotated = 0;
   let done = 0;
-  let warnedDownsampled = false;
   let stopReason: string | null = null;
   const warningKeys = new Set<string>();
   const processedIds = new Set<string>();
@@ -407,36 +441,89 @@ async function runGeneration(onlyFailed: boolean) {
     failures.push({ nodeId: item.nodeId, reason, label: formatLabel(item) });
   }
 
-  function postWarningOnce(key: string, message: string) {
+  function postWarningOnce(
+    key: string,
+    scope: "auth" | "run" | "selection" | "system",
+    message: string
+  ) {
     if (warningKeys.has(key)) return;
     warningKeys.add(key);
-    post({ type: "warning", message });
+    postWarning(key, scope, message);
   }
 
   async function handleRelayAuthFailure() {
     await clearStoredRelaySession();
     await syncRelayAuthState();
     const warningMessage =
-      "Relay session expired or was rejected. Sign in again before retrying.";
-    postWarningOnce("relay-401", warningMessage);
+      "BBC:SW AI session expired or was rejected. Sign in again before retrying.";
+    postWarningOnce("relay-401", "auth", warningMessage);
     stopReason = warningMessage;
     return warningMessage;
   }
 
   function postRelayWarning(message: string, status: number | null) {
     if (status === 401 || message.includes("(401)")) {
-      postWarningOnce("relay-401", "Relay session expired or was rejected. Sign in again.");
+      postWarningOnce(
+        "relay-401",
+        "auth",
+        "BBC:SW AI session expired or was rejected. Sign in again."
+      );
       return;
     }
     if (status === 403 || message.includes("(403)")) {
+      if (message.includes("Tool is inactive")) {
+        postWarningOnce(
+          "relay-tool-inactive",
+          "run",
+          "This build is pointing at a relay tool slug that is inactive. Compare the plugin build RELAY_BASE_URL with the tool's relayResponsesUrl in the proxy admin dashboard."
+        );
+        return;
+      }
+      if (message.includes("Project is inactive")) {
+        postWarningOnce(
+          "relay-project-inactive",
+          "run",
+          "The proxy project behind this tool is inactive. Reactivate the project in the StoryWorks API admin dashboard."
+        );
+        return;
+      }
+      if (message.includes("No active OpenAI API key")) {
+        postWarningOnce(
+          "relay-project-key-missing",
+          "run",
+          "This tool has no active project API key in the proxy admin dashboard."
+        );
+        return;
+      }
+      if (message.includes("token cap exceeded")) {
+        postWarningOnce(
+          "relay-token-cap-exceeded",
+          "run",
+          "BBC:SW AI project token cap was reached. Increase the cap or wait for reset."
+        );
+        return;
+      }
       postWarningOnce(
         "relay-403",
-        "Relay access was denied or quota was reached. Contact the StoryWorks API admin."
+        "run",
+        "BBC:SW AI access was denied or quota was reached. Contact the StoryWorks API admin."
+      );
+      return;
+    }
+    if (
+      status === 413 ||
+      message.includes("(413)") ||
+      message.toLowerCase().includes("request body is too large")
+    ) {
+      postWarningOnce(
+        "relay-413",
+        "run",
+        "Some images are still too large for the shared relay request limit after downsampling. Crop them or reduce source resolution and retry."
       );
       return;
     }
     if (status === 429 || message.includes("(429)")) {
-      postWarningOnce("relay-429", "Relay rate limit hit. Wait briefly and retry.");
+      postWarningOnce("relay-429", "run", "BBC:SW AI rate limit hit. Wait briefly and retry.");
     }
   }
 
@@ -467,17 +554,17 @@ async function runGeneration(onlyFailed: boolean) {
 
     if (!annotationOk && !warnedAnnotation) {
       warnedAnnotation = true;
-      post({
-        type: "warning",
-        message:
-          "Unable to write annotations. Run this plugin from Dev Mode to enable annotations. A small ALT label was placed near the node as a fallback.",
-      });
+      postWarning(
+        "annotation-dev-mode",
+        "run",
+        "Unable to write annotations. Run this plugin from Dev Mode to enable annotations. A small ALT label was placed near the node as a fallback."
+      );
     } else if (!annotationOk && fallbackLabel) {
-      post({
-        type: "warning",
-        message:
-          "Annotations could not be written. A small ALT label was placed near the node as a fallback.",
-      });
+      postWarning(
+        "annotation-fallback-label",
+        "run",
+        "Annotations could not be written. A small ALT label was placed near the node as a fallback."
+      );
     }
 
     done += 1;
@@ -489,13 +576,6 @@ async function runGeneration(onlyFailed: boolean) {
     processedIds.add(item.nodeId);
     try {
       const preparedBytes = await prepareImageForRelay(item);
-      if (!warnedDownsampled && preparedBytes !== item.imageBytes) {
-        warnedDownsampled = true;
-        post({
-          type: "warning",
-          message: "Some large images were downsampled before generation for reliability.",
-        });
-      }
       const res = await generateAltText({ ...item, imageBytes: preparedBytes }, config);
       await processResponseForItem(item, res);
     } catch (err) {
@@ -548,6 +628,10 @@ figma.ui.onmessage = async (msg: UiToPluginMessage) => {
       post({ type: "selection-report", report: { processable: [], skipped: [] } });
     }
 
+    if (msg.type === "resize-ui") {
+      figma.ui.resize(UI_WIDTH, clampUiHeight(msg.height));
+    }
+
     if (msg.type === "scan-selection") {
       await refreshSelectionReport();
     }
@@ -577,12 +661,12 @@ figma.ui.onmessage = async (msg: UiToPluginMessage) => {
 
     if (msg.type === "relay-login" || msg.type === "relay-logout" || msg.type === "ui-ready") {
       await syncRelayAuthState();
-      post({ type: "warning", message });
+      postWarning(`auth-${msg.type}-error`, "auth", message);
       return;
     }
 
     if (msg.type === "scan-selection") {
-      post({ type: "warning", message });
+      postWarning("selection-scan-error", "selection", message);
       return;
     }
 

@@ -21,7 +21,9 @@
 7. `src/code.ts` writes the returned alt text back to the node annotation or fallback text label and updates the UI with progress/warnings.
 
 ## Build and Local Dev
-- Production pattern: use the existing shared relay and build the plugin with the full tool responses URL, for example `RELAY_BASE_URL="https://relay.example.com/v1/tools/alt-text-generator-relay/responses" npm run build`.
+- Production default: `npm run build` uses `https://5z97x9cmtm.eu-west-2.awsapprunner.com/v1/tools/figma-alt-text/responses`.
+- Use `npm run relay:config` to print the exact relay URL and manifest allowlist that will be baked into the next build.
 - The bundled local relay runs with `npm run relay:server`.
-- Local dev can use `http://localhost:8787/v1/tools/alt-text-generator-relay/responses`, but that build is only valid on the machine running the relay.
+- The local relay now defaults to a 1 MiB request-body limit to match production behavior more closely.
+- Local dev can use `http://localhost:8787/v1/tools/figma-alt-text/responses`, but that build is only valid on the machine running the relay.
 - Generated artifacts are `dist/code.js`, `ui/ui.js`, and `ui/index.html`.

@@ -9,108 +9,113 @@
     </style>
   </head>
   <body>
-    <div class="app" data-state="preflight">
+    <div id="appRoot" class="app" data-state="preflight">
       <header class="header">
-        <div>
+        <div class="header-copy">
+          <p class="eyebrow">BBC StoryWorks</p>
           <h1>Alt Text Generator</h1>
         </div>
+        <button id="logoutBtn" class="session-widget hidden" type="button">Signed in</button>
       </header>
 
-      <section id="completionBanner" class="banner hidden">
+      <section id="completionBanner" class="toast hidden">
         <span id="completionBannerText">Completed.</span>
         <button id="completionBannerClose" class="ghost">Dismiss</button>
       </section>
 
       <section id="relayBanner" class="banner banner-warning hidden">
-        <span id="relayBannerText">Relay configuration or access issue detected.</span>
+        <span id="relayBannerText">BBC:SW AI issue detected.</span>
       </section>
 
-      <section class="panel">
-        <div class="auth-header">
-          <div>
-            <h2>Relay Access</h2>
-            <p id="authHelper" class="sub">
-              Sign in with your BBC email and the shared relay password to enable generation.
-            </p>
-          </div>
-          <span id="authBadge" class="auth-badge">Signed out</span>
+      <section id="authPanel" class="panel auth-panel">
+        <div class="auth-panel-copy">
+          <p class="eyebrow">BBC StoryWorks AI</p>
+          <h2>BBC:SW AI login</h2>
+          <p id="authHelper" class="sub">
+            Sign in with your BBC email and the shared password to enable alt text generation.
+          </p>
         </div>
 
-        <div id="authForm">
-          <form id="loginForm" class="auth-form">
-            <div class="field">
-              <label for="emailInput">BBC email</label>
-              <input id="emailInput" type="email" placeholder="name@bbc.co.uk" autocomplete="email" />
+        <form id="loginForm" class="auth-form">
+          <div class="field">
+            <label for="emailInput">BBC email</label>
+            <input id="emailInput" type="email" placeholder="name@bbc.co.uk" autocomplete="email" />
+          </div>
+          <div class="field">
+            <label for="passwordInput">Shared password</label>
+            <input
+              id="passwordInput"
+              type="password"
+              placeholder="Enter password"
+              autocomplete="current-password"
+            />
+          </div>
+          <button id="loginBtn" type="submit" class="primary">Sign in</button>
+        </form>
+      </section>
+
+      <div id="appContent" class="app-content hidden">
+        <section id="preflight" class="panel">
+          <h2>Select images for tagging</h2>
+          <p class="sub">
+            Review your selection and ensure decorative images are handled properly.
+          </p>
+          <a
+            class="link"
+            href="https://www.w3.org/WAI/tutorials/images/decorative/"
+            target="_blank"
+            rel="noreferrer"
+          >
+            W3C guidance on decorative images
+          </a>
+
+          <div id="counts" class="counts">
+            <div class="count">
+              <span id="processableCount">0</span>
+              <small>Processable</small>
             </div>
-            <div class="field">
-              <label for="passwordInput">Shared relay password</label>
-              <input id="passwordInput" type="password" placeholder="Enter password" />
-            </div>
-            <button id="loginBtn" type="submit" class="primary">Sign in to relay</button>
-          </form>
-        </div>
-
-        <div id="authSession" class="hidden">
-          <p id="authSessionText" class="session-copy"></p>
-          <button id="logoutBtn" class="ghost">Sign out</button>
-        </div>
-      </section>
-
-      <section id="preflight" class="panel">
-        <h2>Select images for tagging</h2>
-        <p class="sub">
-          Review your selection and ensure decorative images are handled properly.
-        </p>
-        <a class="link" href="https://www.w3.org/WAI/tutorials/images/decorative/" target="_blank" rel="noreferrer">
-          W3C guidance on decorative images
-        </a>
-
-        <div class="counts">
-          <div class="count">
-            <span id="processableCount">0</span>
-            <small>Processable</small>
           </div>
-          <div class="count">
-            <span id="skippedCount">0</span>
-            <small>Skipped</small>
+
+          <div id="skippedGroup" class="skipped-group hidden" aria-hidden="true">
+            <p id="skippedHeading" class="section-label">0 skipped items</p>
+            <div id="skippedList" class="skipped"></div>
           </div>
-        </div>
 
-        <div id="skippedList" class="skipped"></div>
+          <label class="checkbox">
+            <input id="gateCheckbox" type="checkbox" />
+            <span>
+              I am preparing this file for build. To the best of my knowledge all images are
+              final and signed off.
+            </span>
+          </label>
 
-        <label class="checkbox">
-          <input id="gateCheckbox" type="checkbox" />
-          <span>
-            I am preparing this file for build. To the best of my knowledge all images are final and signed off.
-          </span>
-        </label>
+          <button id="generateBtn" class="primary" disabled>Generate alt text</button>
+        </section>
 
-        <button id="generateBtn" class="primary" disabled>Generate alt text</button>
-      </section>
+        <section id="running" class="panel hidden">
+          <h2>Running</h2>
+          <div class="progress">
+            <div id="progressBar" class="bar"></div>
+          </div>
+          <div class="row">
+            <span id="progressText">0/0</span>
+            <span id="statusTicker" class="ticker">Idle</span>
+          </div>
+          <button id="stopBtn" class="danger">Stop</button>
+        </section>
 
-      <section id="running" class="panel hidden">
-        <h2>Running</h2>
-        <div class="progress">
-          <div id="progressBar" class="bar"></div>
-        </div>
-        <div class="row">
-          <span id="progressText">0/0</span>
-          <span id="statusTicker" class="ticker">Idle</span>
-        </div>
-        <button id="stopBtn" class="danger">Stop</button>
-      </section>
+        <section id="completion" class="panel hidden">
+          <h2>Completed</h2>
+          <p id="completionSummary" class="summary"></p>
+          <div id="completionReport" class="report"></div>
+          <button id="retryBtn" class="primary hidden">Retry failed only</button>
+        </section>
 
-      <section id="completion" class="panel hidden">
-        <h2>Completed</h2>
-        <p id="completionSummary" class="summary"></p>
-        <div id="completionReport" class="report"></div>
-        <button id="retryBtn" class="primary hidden">Retry failed only</button>
-      </section>
-
-      <section id="warnings" class="panel hidden">
-        <h2>Warnings</h2>
-        <div id="warningList" class="report"></div>
-      </section>
+        <section id="warnings" class="panel hidden">
+          <h2>Warnings</h2>
+          <div id="warningList" class="report"></div>
+        </section>
+      </div>
     </div>
     <script>
       /*__INLINE_JS__*/

@@ -14,6 +14,10 @@ const DEFAULT_AUTH_STATE: RelayAuthState = {
   expiresAt: null,
 };
 
+const LOGIN_TOAST_MESSAGE =
+  "You're logged in for today. You won't need to sign in again until tomorrow.";
+type WarningMessage = Extract<PluginToUiMessage, { type: "warning" }>;
+
 function requireElement<T extends Element>(id: string): T {
   const element = document.getElementById(id);
   if (!element) {
@@ -23,16 +27,16 @@ function requireElement<T extends Element>(id: string): T {
 }
 
 function initUI() {
+  const appRoot = requireElement<HTMLDivElement>("appRoot");
+  const authPanel = requireElement<HTMLDivElement>("authPanel");
+  const appContent = requireElement<HTMLDivElement>("appContent");
+
   const loginForm = requireElement<HTMLFormElement>("loginForm");
   const emailInput = requireElement<HTMLInputElement>("emailInput");
   const passwordInput = requireElement<HTMLInputElement>("passwordInput");
   const loginBtn = requireElement<HTMLButtonElement>("loginBtn");
   const logoutBtn = requireElement<HTMLButtonElement>("logoutBtn");
-  const authForm = requireElement<HTMLDivElement>("authForm");
-  const authSession = requireElement<HTMLDivElement>("authSession");
   const authHelper = requireElement<HTMLParagraphElement>("authHelper");
-  const authBadge = requireElement<HTMLSpanElement>("authBadge");
-  const authSessionText = requireElement<HTMLParagraphElement>("authSessionText");
 
   const generateBtn = requireElement<HTMLButtonElement>("generateBtn");
   const retryBtn = requireElement<HTMLButtonElement>("retryBtn");
@@ -40,7 +44,8 @@ function initUI() {
   const gateCheckbox = requireElement<HTMLInputElement>("gateCheckbox");
 
   const processableCount = requireElement<HTMLSpanElement>("processableCount");
-  const skippedCount = requireElement<HTMLSpanElement>("skippedCount");
+  const skippedHeading = requireElement<HTMLParagraphElement>("skippedHeading");
+  const skippedGroup = requireElement<HTMLDivElement>("skippedGroup");
   const skippedList = requireElement<HTMLDivElement>("skippedList");
 
   const running = requireElement<HTMLDivElement>("running");
@@ -66,9 +71,24 @@ function initUI() {
   let authBusy = false;
   let pendingLogin = false;
   let bannerTimeout: number | null = null;
+  let resizeFrame: number | null = null;
+  let sessionWidgetHovered = false;
+  let currentState: "preflight" | "running" | "completion" = "preflight";
+  const activeWarnings = new Map<string, WarningMessage>();
 
   function postMessage(message: UiToPluginMessage) {
     parent.postMessage({ pluginMessage: message }, "*");
+  }
+
+  function queueResize() {
+    if (resizeFrame != null) return;
+    resizeFrame = window.requestAnimationFrame(() => {
+      resizeFrame = null;
+      // Measure the rendered app content, not the current iframe viewport.
+      const renderedHeight = Math.ceil(appRoot.getBoundingClientRect().height);
+      const height = Math.max(renderedHeight, appRoot.scrollHeight, 1);
+      postMessage({ type: "resize-ui", height });
+    });
   }
 
   function formatExpiry(expiresAt: string | null): string {
@@ -87,23 +107,99 @@ function initUI() {
     const processable = currentReport.processable.length > 0;
     const gate = gateCheckbox.checked;
     generateBtn.disabled = !(processable && gate && currentAuth.isAuthenticated && !authBusy);
-    retryBtn.disabled = !currentAuth.isAuthenticated;
+    retryBtn.disabled = !(currentAuth.isAuthenticated && !authBusy);
+  }
+
+  function syncSessionWidget() {
+    const authenticated = currentAuth.isAuthenticated;
+    logoutBtn.classList.toggle("hidden", !authenticated);
+    logoutBtn.disabled = authBusy || !authenticated;
+    logoutBtn.classList.toggle("is-hovering", authenticated && sessionWidgetHovered);
+    logoutBtn.textContent = authenticated && sessionWidgetHovered ? "Sign out" : "Signed in";
+
+    if (!authenticated) {
+      logoutBtn.title = "";
+      return;
+    }
+
+    const expiry = formatExpiry(currentAuth.expiresAt);
+    logoutBtn.title = currentAuth.email
+      ? `${currentAuth.email} signed in until ${expiry}`
+      : `Signed in until ${expiry}`;
   }
 
   function setAuthBusyState(isBusy: boolean) {
     authBusy = isBusy;
-    emailInput.disabled = isBusy || currentAuth.isAuthenticated;
-    passwordInput.disabled = isBusy || currentAuth.isAuthenticated;
-    loginBtn.disabled = isBusy || currentAuth.isAuthenticated;
-    logoutBtn.disabled = isBusy || !currentAuth.isAuthenticated;
+    emailInput.disabled = isBusy;
+    passwordInput.disabled = isBusy;
+    loginBtn.disabled = isBusy;
+    syncSessionWidget();
     updateGenerateButton();
   }
 
   function setState(state: "preflight" | "running" | "completion") {
+    currentState = state;
+    appRoot.dataset.state = state;
     const isRunning = state === "running";
-    preflight.classList.toggle("hidden", isRunning);
-    running.classList.toggle("hidden", !isRunning);
-    completion.classList.toggle("hidden", state !== "completion");
+    preflight.classList.toggle("hidden", isRunning || !currentAuth.isAuthenticated);
+    running.classList.toggle("hidden", !isRunning || !currentAuth.isAuthenticated);
+    completion.classList.toggle("hidden", state !== "completion" || !currentAuth.isAuthenticated);
+    queueResize();
+  }
+
+  function resetRunUi() {
+    progressBar.style.width = "0%";
+    progressText.textContent = "0/0";
+    statusTicker.textContent = "Idle";
+    completionSummary.textContent = "";
+    completionReport.textContent = "";
+    retryBtn.classList.add("hidden");
+    setState("preflight");
+  }
+
+  function syncWarningBanner() {
+    const bannerWarning = [...activeWarnings.values()].find(
+      (warning) => warning.scope === "auth" || warning.key.startsWith("relay-")
+    );
+    setRelayBanner(bannerWarning ? bannerWarning.message : null);
+  }
+
+  function renderWarnings() {
+    const warningEntries = [...activeWarnings.values()];
+    warningList.textContent = "";
+    warnings.classList.toggle("hidden", warningEntries.length === 0);
+
+    for (const warning of warningEntries) {
+      const line = document.createElement("div");
+      line.className = "warning-line";
+      line.textContent = warning.message;
+      warningList.appendChild(line);
+    }
+
+    syncWarningBanner();
+    queueResize();
+  }
+
+  function clearWarnings(scopes?: WarningMessage["scope"] | WarningMessage["scope"][]) {
+    if (!scopes) {
+      activeWarnings.clear();
+      renderWarnings();
+      return;
+    }
+
+    const scopesToClear = new Set(Array.isArray(scopes) ? scopes : [scopes]);
+    for (const [key, warning] of activeWarnings.entries()) {
+      if (scopesToClear.has(warning.scope)) {
+        activeWarnings.delete(key);
+      }
+    }
+
+    renderWarnings();
+  }
+
+  function upsertWarning(warning: WarningMessage) {
+    activeWarnings.set(warning.key, warning);
+    renderWarnings();
   }
 
   function hideCompletionBanner() {
@@ -112,6 +208,7 @@ function initUI() {
       window.clearTimeout(bannerTimeout);
       bannerTimeout = null;
     }
+    queueResize();
   }
 
   function showCompletionBanner(message: string) {
@@ -123,52 +220,65 @@ function initUI() {
     bannerTimeout = window.setTimeout(() => {
       hideCompletionBanner();
     }, 6000);
+    queueResize();
   }
 
   function setRelayBanner(message: string | null) {
     if (!message) {
       relayBanner.classList.add("hidden");
+      queueResize();
       return;
     }
     relayBannerText.textContent = message;
     relayBanner.classList.remove("hidden");
+    queueResize();
   }
 
   function renderSkipped(list: SkippedItem[]) {
-    if (list.length === 0) {
-      skippedList.textContent = "No skipped items.";
+    const hasSkipped = list.length > 0;
+    skippedHeading.textContent = `${list.length} skipped item${list.length === 1 ? "" : "s"}`;
+    skippedGroup.classList.toggle("hidden", !hasSkipped);
+    skippedGroup.setAttribute("aria-hidden", String(!hasSkipped));
+
+    skippedList.textContent = "";
+    if (!hasSkipped) {
+      queueResize();
       return;
     }
+
     const reasonLabels: Record<string, string> = {
       NO_IMAGE_FILL: "No image fill detected",
       UNSUPPORTED_NODE: "Unsupported node type",
       MIXED_FILLS: "Mixed fills on node",
       OTHER: "Unable to process node",
     };
-    skippedList.textContent = "";
+
     for (const item of list) {
       const wrapper = document.createElement("div");
       wrapper.className = "skipped-item";
 
-      const title = document.createElement("div");
-      title.className = "skipped-title";
-      title.textContent = reasonLabels[item.reason] || item.reason;
+      const nodeLabel = document.createElement("span");
+      nodeLabel.className = "skipped-node";
+      nodeLabel.textContent = item.nodeName || item.nodeId || "Unknown node";
 
-      const detail = document.createElement("div");
-      detail.className = "skipped-detail";
-      const sampleText = item.nodeName || item.nodeId || "";
-      const extra = item.detail ? ` — ${item.detail}` : "";
-      detail.textContent = sampleText ? `${sampleText}${extra}` : "No additional details provided.";
+      const reason = document.createElement("span");
+      reason.className = "skipped-reason";
+      const baseReason = reasonLabels[item.reason] || item.reason;
+      reason.textContent = item.detail ? `${baseReason} (${item.detail})` : baseReason;
 
-      wrapper.appendChild(title);
-      wrapper.appendChild(detail);
+      wrapper.appendChild(nodeLabel);
+      wrapper.appendChild(document.createTextNode(": "));
+      wrapper.appendChild(reason);
       skippedList.appendChild(wrapper);
     }
+
+    queueResize();
   }
 
   function renderReport(container: HTMLDivElement, summary: RunSummary) {
     if (summary.failed.length === 0) {
       container.textContent = "All nodes processed successfully.";
+      queueResize();
       return;
     }
 
@@ -176,52 +286,51 @@ function initUI() {
     for (const failure of summary.failed) {
       const row = document.createElement("div");
       row.className = "report-line";
-      row.textContent = `${failure.label || failure.nodeId} — ${failure.reason}`;
+      row.textContent = `${failure.label || failure.nodeId} - ${failure.reason}`;
       container.appendChild(row);
     }
+    queueResize();
   }
 
   function renderAuth() {
-    authForm.classList.toggle("hidden", currentAuth.isAuthenticated);
-    authSession.classList.toggle("hidden", !currentAuth.isAuthenticated);
+    const authenticated = currentAuth.isAuthenticated;
+    authPanel.classList.toggle("hidden", authenticated);
+    appContent.classList.toggle("hidden", !authenticated);
 
-    if (currentAuth.isAuthenticated) {
-      authBadge.textContent = "Signed in";
-      authBadge.className = "auth-badge auth-badge-success";
-      authHelper.textContent = "Relay access is ready for generation.";
-      authSessionText.textContent = `${
-        currentAuth.email || "Relay session"
-      } active until ${formatExpiry(currentAuth.expiresAt)}.`;
-      setRelayBanner(null);
+    if (authenticated) {
+      authHelper.textContent = "Signed in and ready to generate alt text.";
+      clearWarnings("auth");
+      setState(currentState);
     } else if (currentAuth.isExpired) {
-      authBadge.textContent = "Expired";
-      authBadge.className = "auth-badge auth-badge-warning";
       authHelper.textContent =
-        "Saved relay session expired. Sign in again with your BBC email and the shared relay password.";
-      authSessionText.textContent = "";
+        "Saved BBC:SW AI session expired. Sign in again with your BBC email and the shared password.";
       if (currentAuth.email) {
         emailInput.value = currentAuth.email;
       }
     } else {
-      authBadge.textContent = "Signed out";
-      authBadge.className = "auth-badge";
       authHelper.textContent =
-        "Sign in with your BBC email and the shared relay password to enable generation.";
-      authSessionText.textContent = "";
+        "Sign in with your BBC email and the shared password to enable alt text generation.";
       if (currentAuth.email) {
         emailInput.value = currentAuth.email;
       }
     }
 
-    setAuthBusyState(authBusy);
+    if (!authenticated) {
+      sessionWidgetHovered = false;
+      resetRunUi();
+    }
+
+    syncSessionWidget();
+    queueResize();
   }
 
   loginForm.onsubmit = (event) => {
     event.preventDefault();
     const email = emailInput.value.trim();
     const password = passwordInput.value.trim();
+
     if (!email || !password) {
-      setRelayBanner("Enter your BBC email and the shared relay password.");
+      setRelayBanner("Enter your BBC email and the shared BBC:SW AI password.");
       return;
     }
 
@@ -233,19 +342,42 @@ function initUI() {
 
   logoutBtn.onclick = () => {
     pendingLogin = false;
+    hideCompletionBanner();
+    clearWarnings();
     setRelayBanner(null);
     postMessage({ type: "relay-logout" });
   };
 
+  logoutBtn.onmouseenter = () => {
+    sessionWidgetHovered = true;
+    syncSessionWidget();
+  };
+
+  logoutBtn.onmouseleave = () => {
+    sessionWidgetHovered = false;
+    syncSessionWidget();
+  };
+
+  logoutBtn.onfocus = () => {
+    sessionWidgetHovered = true;
+    syncSessionWidget();
+  };
+
+  logoutBtn.onblur = () => {
+    sessionWidgetHovered = false;
+    syncSessionWidget();
+  };
+
   generateBtn.onclick = () => {
+    clearWarnings();
     setState("running");
-    completion.classList.add("hidden");
     hideCompletionBanner();
     setRelayBanner(null);
     postMessage({ type: "start-generate", onlyFailed: false });
   };
 
   retryBtn.onclick = () => {
+    clearWarnings();
     setState("running");
     hideCompletionBanner();
     setRelayBanner(null);
@@ -268,26 +400,35 @@ function initUI() {
       currentAuth = msg.auth;
       renderAuth();
       setAuthBusyState(false);
+
       if (pendingLogin && currentAuth.isAuthenticated) {
         pendingLogin = false;
         passwordInput.value = "";
-        showCompletionBanner("Relay signed in.");
+        showCompletionBanner(LOGIN_TOAST_MESSAGE);
       } else if (!currentAuth.isAuthenticated) {
         pendingLogin = false;
       }
+
       if (currentAuth.isExpired && !wasAuthenticated) {
-        setRelayBanner("Saved relay session expired. Sign in again.");
+        upsertWarning({
+          type: "warning",
+          key: "auth-session-expired",
+          scope: "auth",
+          message: "Saved BBC:SW AI session expired. Sign in again.",
+        });
       }
+
       updateGenerateButton();
+      queueResize();
       return;
     }
 
     if (msg.type === "selection-report") {
       currentReport = msg.report;
       processableCount.textContent = String(currentReport.processable.length);
-      skippedCount.textContent = String(currentReport.skipped.length);
       renderSkipped(currentReport.skipped);
       updateGenerateButton();
+      queueResize();
       return;
     }
 
@@ -295,6 +436,7 @@ function initUI() {
       progressBar.style.width = "0%";
       progressText.textContent = `0/${msg.total}`;
       statusTicker.textContent = "Starting";
+      queueResize();
       return;
     }
 
@@ -308,7 +450,6 @@ function initUI() {
 
     if (msg.type === "run-complete") {
       completionSummary.textContent = `${msg.summary.annotated} annotated. ${msg.summary.failed.length} failed.`;
-      skippedCount.textContent = String(msg.summary.skipped.length);
       renderSkipped(msg.summary.skipped);
       renderReport(completionReport, msg.summary);
       retryBtn.classList.toggle("hidden", msg.summary.failed.length === 0);
@@ -320,30 +461,39 @@ function initUI() {
     }
 
     if (msg.type === "run-failed") {
-      skippedCount.textContent = String(msg.summary.skipped.length);
+      completionSummary.textContent = `${msg.summary.annotated} annotated. ${msg.summary.failed.length} failed.`;
       renderSkipped(msg.summary.skipped);
       renderReport(completionReport, msg.summary);
       retryBtn.classList.toggle("hidden", msg.summary.failed.length === 0);
       setState("completion");
+      queueResize();
       return;
     }
 
     if (msg.type === "warning") {
-      warnings.classList.remove("hidden");
-      const line = document.createElement("div");
-      line.className = "warning-line";
-      line.textContent = msg.message;
-      warningList.appendChild(line);
-      if (msg.message.toLowerCase().includes("relay")) {
-        setRelayBanner(msg.message);
-      }
+      upsertWarning(msg);
     }
   };
 
+  if (typeof ResizeObserver !== "undefined") {
+    const resizeObserver = new ResizeObserver(() => {
+      queueResize();
+    });
+    resizeObserver.observe(appRoot);
+  }
+  window.addEventListener("resize", queueResize);
+  if ("fonts" in document) {
+    void document.fonts.ready.then(() => {
+      queueResize();
+    });
+  }
+
   renderAuth();
+  setAuthBusyState(false);
   updateGenerateButton();
   postMessage({ type: "ui-ready" });
   postMessage({ type: "scan-selection" });
+  queueResize();
 }
 
 if (document.readyState === "loading") {

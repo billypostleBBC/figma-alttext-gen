@@ -60,6 +60,7 @@ export type StoredRelaySession = RelayLoginResponse & {
 
 export type UiToPluginMessage =
   | { type: "ui-ready" }
+  | { type: "resize-ui"; height: number }
   | { type: "scan-selection" }
   | { type: "relay-login"; email: string; password: string }
   | { type: "relay-logout" }
@@ -73,7 +74,12 @@ export type PluginToUiMessage =
   | { type: "run-progress"; done: number; total: number; status: string }
   | { type: "run-complete"; summary: RunSummary }
   | { type: "run-failed"; summary: RunSummary }
-  | { type: "warning"; message: string };
+  | {
+      type: "warning";
+      key: string;
+      scope: "auth" | "run" | "selection" | "system";
+      message: string;
+    };
 
 export type RelayConfig = {
   model: string;

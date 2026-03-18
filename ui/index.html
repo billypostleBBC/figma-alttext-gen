@@ -5,337 +5,421 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Alt Text Generator</title>
     <style>
-      :root {
+      @import url("https://fonts.googleapis.com/css2?family=Lato:wght@400;700;900&display=swap");
+
+:root {
   color-scheme: dark;
-  --bg: #0e0f14;
-  --panel: #161824;
-  --panel-2: #1c2030;
-  --text: #e8e9f0;
-  --muted: #a9afc3;
-  --accent: #6bd6ff;
-  --accent-2: #86f7b6;
-  --danger: #ff6b6b;
-  --border: #2b3147;
+  --bg: #0a0a0b;
+  --bg-elevated: #111214;
+  --panel: #16171a;
+  --panel-strong: #1d1f23;
+  --panel-soft: #141518;
+  --text: #f2f2f0;
+  --muted: #a7a8ab;
+  --muted-strong: #d2d2d0;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --primary: #eef1f5;
+  --primary-text: #090909;
+  --success: #68c087;
+  --success-bg: rgba(104, 192, 135, 0.14);
+  --warning: #e2b75f;
+  --warning-bg: rgba(226, 183, 95, 0.14);
+  --danger: #ef7771;
+  --danger-bg: rgba(239, 119, 113, 0.12);
+  --shadow: 0 18px 48px rgba(0, 0, 0, 0.42);
 }
 
 * {
   box-sizing: border-box;
 }
 
+html,
 body {
   margin: 0;
-  background: radial-gradient(circle at top, #1d2337 0%, #0e0f14 55%);
+  padding: 0;
+}
+
+body {
+  background:
+    radial-gradient(circle at top left, rgba(255, 255, 255, 0.06), transparent 42%),
+    linear-gradient(180deg, #111214 0%, #090909 100%);
   color: var(--text);
-  font: 13px/1.5 "Space Grotesk", "Segoe UI", sans-serif;
+  font: 14px/1.45 "Lato", "Segoe UI", sans-serif;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
 }
 
 .app {
+  display: grid;
+  gap: 12px;
   padding: 16px;
+}
+
+.app-content {
   display: grid;
   gap: 12px;
 }
 
 .header {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.auth-header {
-  display: flex;
-  justify-content: space-between;
   align-items: flex-start;
+  justify-content: space-between;
   gap: 12px;
-  margin-bottom: 12px;
 }
 
-.auth-form {
+.header-copy {
   display: grid;
-  gap: 10px;
+  gap: 4px;
 }
 
-.auth-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 84px;
-  padding: 6px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: #0f121b;
+.eyebrow {
+  margin: 0;
   color: var(--muted);
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 700;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
 }
 
-.auth-badge-success {
-  border-color: #1f3f2e;
-  background: rgba(134, 247, 182, 0.14);
-  color: #bfffd9;
-}
-
-.auth-badge-warning {
-  border-color: #5b4320;
-  background: rgba(255, 204, 102, 0.14);
-  color: #ffd89b;
-}
-
-.session-copy {
-  margin: 0 0 10px 0;
-  color: var(--text);
-}
-
-.header-actions {
-  display: flex;
-  gap: 8px;
-}
-
-.reset-btn {
-  padding: 6px 10px;
-  font-size: 12px;
+h1,
+h2 {
+  margin: 0;
 }
 
 h1 {
-  margin: 0;
-  font-size: 18px;
-  letter-spacing: 0.4px;
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
 }
 
 h2 {
-  margin: 0 0 8px 0;
-  font-size: 14px;
+  font-size: 16px;
+  font-weight: 700;
 }
 
 .sub {
-  margin: 4px 0 0 0;
+  margin: 0;
   color: var(--muted);
 }
 
 .panel {
-  padding: 12px;
-  background: linear-gradient(140deg, var(--panel) 0%, var(--panel-2) 100%);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  box-shadow: 0 10px 20px rgba(0, 0, 0, 0.25);
-}
-
-.banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+  display: grid;
   gap: 12px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid #1f3f2e;
-  background: linear-gradient(120deg, rgba(134, 247, 182, 0.18), rgba(107, 214, 255, 0.15));
-  color: var(--text);
-}
-
-.banner-warning {
-  border-color: #3e1d1d;
-  background: linear-gradient(120deg, rgba(255, 107, 107, 0.18), rgba(255, 204, 102, 0.15));
-}
-
-.banner button {
-  padding: 6px 10px;
-  font-size: 12px;
-  background: transparent;
+  padding: 14px;
   border: 1px solid var(--border);
+  border-radius: 14px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.02), transparent 24%),
+    linear-gradient(180deg, var(--panel) 0%, var(--panel-soft) 100%);
+  box-shadow: var(--shadow);
+}
+
+.auth-panel {
+  gap: 16px;
+}
+
+.auth-panel-copy {
+  display: grid;
+  gap: 8px;
+}
+
+.auth-form {
+  display: grid;
+  gap: 12px;
 }
 
 .field {
   display: grid;
   gap: 6px;
-  margin-bottom: 10px;
 }
 
 label {
   color: var(--muted);
   font-size: 12px;
+  font-weight: 700;
 }
 
 input[type="text"],
+input[type="email"],
 input[type="password"] {
   width: 100%;
-  padding: 8px 10px;
-  border-radius: 8px;
+  padding: 10px 12px;
   border: 1px solid var(--border);
-  background: #0f121b;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
   color: var(--text);
+  transition:
+    border-color 0.16s ease,
+    background-color 0.16s ease,
+    box-shadow 0.16s ease;
 }
 
-.row {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
+input::placeholder {
+  color: #7d7f84;
+}
+
+input:focus {
+  outline: none;
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.05);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.06);
+}
+
+.session-widget,
+button {
+  appearance: none;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text);
+  cursor: pointer;
+  transition:
+    transform 0.16s ease,
+    border-color 0.16s ease,
+    background-color 0.16s ease,
+    color 0.16s ease,
+    opacity 0.16s ease;
 }
 
 button {
-  padding: 8px 12px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: #141824;
-  color: var(--text);
-  cursor: pointer;
+  padding: 10px 14px;
+  border-radius: 10px;
+}
+
+button:not(:disabled):hover,
+.session-widget:not(:disabled):hover {
+  transform: translateY(-1px);
+  border-color: var(--border-strong);
 }
 
 button.primary {
-  background: linear-gradient(120deg, #2a7fff, #6bd6ff);
-  color: #0b0d12;
-  border: none;
-  font-weight: 600;
+  border-color: transparent;
+  background: var(--primary);
+  color: var(--primary-text);
+  font-weight: 700;
 }
 
 button.danger {
-  background: #2a1616;
-  border: 1px solid #3e1d1d;
-  color: var(--danger);
+  border-color: rgba(239, 119, 113, 0.28);
+  background: var(--danger-bg);
+  color: #ffb3ad;
 }
 
 button.ghost {
   background: transparent;
 }
 
-button:disabled {
-  opacity: 0.4;
+button:disabled,
+.session-widget:disabled {
+  opacity: 0.42;
   cursor: not-allowed;
+  transform: none;
+}
+
+#loginBtn,
+#generateBtn,
+#retryBtn {
+  width: 100%;
 }
 
 #generateBtn {
-  width: 100%;
-  height: 48px;
-  font-size: 16px;
+  min-height: 48px;
+  font-size: 15px;
 }
 
-#loginBtn {
-  width: 100%;
+.session-widget {
+  min-width: 94px;
+  padding: 8px 12px;
+  align-self: flex-start;
+  color: var(--muted-strong);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.session-widget.is-hovering {
+  color: #ffd0cb;
+  border-color: rgba(239, 119, 113, 0.24);
+  background: rgba(239, 119, 113, 0.1);
+}
+
+.toast,
+.banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+}
+
+.toast {
+  border: 1px solid rgba(104, 192, 135, 0.24);
+  background: linear-gradient(180deg, var(--success-bg), rgba(255, 255, 255, 0.02));
+}
+
+.banner {
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.banner-warning {
+  border-color: rgba(226, 183, 95, 0.24);
+  background: linear-gradient(180deg, var(--warning-bg), rgba(255, 255, 255, 0.02));
 }
 
 .counts {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
-  margin: 12px 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
 }
 
 .count {
-  background: #0f121b;
+  display: grid;
+  gap: 2px;
+  padding: 12px;
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 10px;
-  text-align: center;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
 }
 
 .count span {
-  font-size: 20px;
-  display: block;
+  font-size: 24px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.count small {
+  color: var(--muted);
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.section-label {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.skipped-group {
+  display: grid;
+  gap: 8px;
+  animation: skipped-reveal 0.18s ease;
+}
+
+@keyframes skipped-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .skipped {
-  background: #0f121b;
+  display: grid;
+  gap: 8px;
+  padding: 10px;
   border: 1px dashed var(--border);
-  border-radius: 8px;
-  padding: 8px;
-  min-height: 36px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.025);
   color: var(--muted);
+}
+
+.skipped-item {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: normal;
+  word-break: break-word;
+}
+
+.skipped-node {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.skipped-reason,
+.report-line,
+.warning-line {
+  color: var(--muted);
+  white-space: normal;
+  word-break: break-word;
 }
 
 .checkbox {
   display: flex;
-  gap: 8px;
-  margin: 12px 0;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.checkbox input {
+  margin-top: 2px;
 }
 
 .checkbox span {
-  color: var(--text);
-}
-
-.progress {
-  height: 8px;
-  border-radius: 999px;
-  background: #0f121b;
-  border: 1px solid var(--border);
-  overflow: hidden;
-}
-
-.bar {
-  height: 100%;
-  width: 0%;
-  background: linear-gradient(90deg, #86f7b6, #6bd6ff);
-  transition: width 0.2s ease;
-}
-
-.ticker {
-  color: var(--muted);
-}
-
-.status {
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.report {
-  background: #0f121b;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  padding: 8px;
-  display: grid;
-  gap: 6px;
-  max-height: 160px;
-  overflow: auto;
-  white-space: pre-line;
-}
-
-.warning-line {
-  white-space: normal;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.skipped-line,
-.report-line {
-  white-space: normal;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.skipped-item {
-  display: grid;
-  gap: 2px;
-}
-
-.skipped-title {
-  color: var(--text);
-  font-weight: 600;
-  font-size: 12px;
-}
-
-.skipped-detail {
-  color: var(--muted);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.summary {
-  color: var(--muted);
+  color: var(--muted-strong);
 }
 
 .link {
-  color: var(--accent);
+  color: #cfd4dc;
   text-decoration: none;
 }
 
 .link:hover {
-  color: var(--accent-2);
+  color: #ffffff;
+}
+
+.progress {
+  height: 10px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.bar {
+  width: 0%;
+  height: 100%;
+  background: linear-gradient(90deg, #d7dbe1 0%, #ffffff 100%);
+  transition: width 0.2s ease;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ticker,
+.summary {
+  color: var(--muted);
+}
+
+.report {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  max-height: 180px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.03);
+  white-space: pre-line;
 }
 
 .hidden {
@@ -345,108 +429,113 @@ button:disabled {
     </style>
   </head>
   <body>
-    <div class="app" data-state="preflight">
+    <div id="appRoot" class="app" data-state="preflight">
       <header class="header">
-        <div>
+        <div class="header-copy">
+          <p class="eyebrow">BBC StoryWorks</p>
           <h1>Alt Text Generator</h1>
         </div>
+        <button id="logoutBtn" class="session-widget hidden" type="button">Signed in</button>
       </header>
 
-      <section id="completionBanner" class="banner hidden">
+      <section id="completionBanner" class="toast hidden">
         <span id="completionBannerText">Completed.</span>
         <button id="completionBannerClose" class="ghost">Dismiss</button>
       </section>
 
       <section id="relayBanner" class="banner banner-warning hidden">
-        <span id="relayBannerText">Relay configuration or access issue detected.</span>
+        <span id="relayBannerText">BBC:SW AI issue detected.</span>
       </section>
 
-      <section class="panel">
-        <div class="auth-header">
-          <div>
-            <h2>Relay Access</h2>
-            <p id="authHelper" class="sub">
-              Sign in with your BBC email and the shared relay password to enable generation.
-            </p>
-          </div>
-          <span id="authBadge" class="auth-badge">Signed out</span>
+      <section id="authPanel" class="panel auth-panel">
+        <div class="auth-panel-copy">
+          <p class="eyebrow">BBC StoryWorks AI</p>
+          <h2>BBC:SW AI login</h2>
+          <p id="authHelper" class="sub">
+            Sign in with your BBC email and the shared password to enable alt text generation.
+          </p>
         </div>
 
-        <div id="authForm">
-          <form id="loginForm" class="auth-form">
-            <div class="field">
-              <label for="emailInput">BBC email</label>
-              <input id="emailInput" type="email" placeholder="name@bbc.co.uk" autocomplete="email" />
+        <form id="loginForm" class="auth-form">
+          <div class="field">
+            <label for="emailInput">BBC email</label>
+            <input id="emailInput" type="email" placeholder="name@bbc.co.uk" autocomplete="email" />
+          </div>
+          <div class="field">
+            <label for="passwordInput">Shared password</label>
+            <input
+              id="passwordInput"
+              type="password"
+              placeholder="Enter password"
+              autocomplete="current-password"
+            />
+          </div>
+          <button id="loginBtn" type="submit" class="primary">Sign in</button>
+        </form>
+      </section>
+
+      <div id="appContent" class="app-content hidden">
+        <section id="preflight" class="panel">
+          <h2>Select images for tagging</h2>
+          <p class="sub">
+            Review your selection and ensure decorative images are handled properly.
+          </p>
+          <a
+            class="link"
+            href="https://www.w3.org/WAI/tutorials/images/decorative/"
+            target="_blank"
+            rel="noreferrer"
+          >
+            W3C guidance on decorative images
+          </a>
+
+          <div id="counts" class="counts">
+            <div class="count">
+              <span id="processableCount">0</span>
+              <small>Processable</small>
             </div>
-            <div class="field">
-              <label for="passwordInput">Shared relay password</label>
-              <input id="passwordInput" type="password" placeholder="Enter password" />
-            </div>
-            <button id="loginBtn" type="submit" class="primary">Sign in to relay</button>
-          </form>
-        </div>
-
-        <div id="authSession" class="hidden">
-          <p id="authSessionText" class="session-copy"></p>
-          <button id="logoutBtn" class="ghost">Sign out</button>
-        </div>
-      </section>
-
-      <section id="preflight" class="panel">
-        <h2>Select images for tagging</h2>
-        <p class="sub">
-          Review your selection and ensure decorative images are handled properly.
-        </p>
-        <a class="link" href="https://www.w3.org/WAI/tutorials/images/decorative/" target="_blank" rel="noreferrer">
-          W3C guidance on decorative images
-        </a>
-
-        <div class="counts">
-          <div class="count">
-            <span id="processableCount">0</span>
-            <small>Processable</small>
           </div>
-          <div class="count">
-            <span id="skippedCount">0</span>
-            <small>Skipped</small>
+
+          <div id="skippedGroup" class="skipped-group hidden" aria-hidden="true">
+            <p id="skippedHeading" class="section-label">0 skipped items</p>
+            <div id="skippedList" class="skipped"></div>
           </div>
-        </div>
 
-        <div id="skippedList" class="skipped"></div>
+          <label class="checkbox">
+            <input id="gateCheckbox" type="checkbox" />
+            <span>
+              I am preparing this file for build. To the best of my knowledge all images are
+              final and signed off.
+            </span>
+          </label>
 
-        <label class="checkbox">
-          <input id="gateCheckbox" type="checkbox" />
-          <span>
-            I am preparing this file for build. To the best of my knowledge all images are final and signed off.
-          </span>
-        </label>
+          <button id="generateBtn" class="primary" disabled>Generate alt text</button>
+        </section>
 
-        <button id="generateBtn" class="primary" disabled>Generate alt text</button>
-      </section>
+        <section id="running" class="panel hidden">
+          <h2>Running</h2>
+          <div class="progress">
+            <div id="progressBar" class="bar"></div>
+          </div>
+          <div class="row">
+            <span id="progressText">0/0</span>
+            <span id="statusTicker" class="ticker">Idle</span>
+          </div>
+          <button id="stopBtn" class="danger">Stop</button>
+        </section>
 
-      <section id="running" class="panel hidden">
-        <h2>Running</h2>
-        <div class="progress">
-          <div id="progressBar" class="bar"></div>
-        </div>
-        <div class="row">
-          <span id="progressText">0/0</span>
-          <span id="statusTicker" class="ticker">Idle</span>
-        </div>
-        <button id="stopBtn" class="danger">Stop</button>
-      </section>
+        <section id="completion" class="panel hidden">
+          <h2>Completed</h2>
+          <p id="completionSummary" class="summary"></p>
+          <div id="completionReport" class="report"></div>
+          <button id="retryBtn" class="primary hidden">Retry failed only</button>
+        </section>
 
-      <section id="completion" class="panel hidden">
-        <h2>Completed</h2>
-        <p id="completionSummary" class="summary"></p>
-        <div id="completionReport" class="report"></div>
-        <button id="retryBtn" class="primary hidden">Retry failed only</button>
-      </section>
-
-      <section id="warnings" class="panel hidden">
-        <h2>Warnings</h2>
-        <div id="warningList" class="report"></div>
-      </section>
+        <section id="warnings" class="panel hidden">
+          <h2>Warnings</h2>
+          <div id="warningList" class="report"></div>
+        </section>
+      </div>
     </div>
     <script>
       "use strict";
@@ -458,6 +547,7 @@ button:disabled {
     email: null,
     expiresAt: null
   };
+  var LOGIN_TOAST_MESSAGE = "You're logged in for today. You won't need to sign in again until tomorrow.";
   function requireElement(id) {
     const element = document.getElementById(id);
     if (!element) {
@@ -466,22 +556,22 @@ button:disabled {
     return element;
   }
   function initUI() {
+    const appRoot = requireElement("appRoot");
+    const authPanel = requireElement("authPanel");
+    const appContent = requireElement("appContent");
     const loginForm = requireElement("loginForm");
     const emailInput = requireElement("emailInput");
     const passwordInput = requireElement("passwordInput");
     const loginBtn = requireElement("loginBtn");
     const logoutBtn = requireElement("logoutBtn");
-    const authForm = requireElement("authForm");
-    const authSession = requireElement("authSession");
     const authHelper = requireElement("authHelper");
-    const authBadge = requireElement("authBadge");
-    const authSessionText = requireElement("authSessionText");
     const generateBtn = requireElement("generateBtn");
     const retryBtn = requireElement("retryBtn");
     const stopBtn = requireElement("stopBtn");
     const gateCheckbox = requireElement("gateCheckbox");
     const processableCount = requireElement("processableCount");
-    const skippedCount = requireElement("skippedCount");
+    const skippedHeading = requireElement("skippedHeading");
+    const skippedGroup = requireElement("skippedGroup");
     const skippedList = requireElement("skippedList");
     const running = requireElement("running");
     const preflight = requireElement("preflight");
@@ -503,8 +593,21 @@ button:disabled {
     let authBusy = false;
     let pendingLogin = false;
     let bannerTimeout = null;
+    let resizeFrame = null;
+    let sessionWidgetHovered = false;
+    let currentState = "preflight";
+    const activeWarnings = /* @__PURE__ */ new Map();
     function postMessage(message) {
       parent.postMessage({ pluginMessage: message }, "*");
+    }
+    function queueResize() {
+      if (resizeFrame != null) return;
+      resizeFrame = window.requestAnimationFrame(() => {
+        resizeFrame = null;
+        const renderedHeight = Math.ceil(appRoot.getBoundingClientRect().height);
+        const height = Math.max(renderedHeight, appRoot.scrollHeight, 1);
+        postMessage({ type: "resize-ui", height });
+      });
     }
     function formatExpiry(expiresAt) {
       if (!expiresAt) return "unknown expiry";
@@ -521,21 +624,83 @@ button:disabled {
       const processable = currentReport.processable.length > 0;
       const gate = gateCheckbox.checked;
       generateBtn.disabled = !(processable && gate && currentAuth.isAuthenticated && !authBusy);
-      retryBtn.disabled = !currentAuth.isAuthenticated;
+      retryBtn.disabled = !(currentAuth.isAuthenticated && !authBusy);
+    }
+    function syncSessionWidget() {
+      const authenticated = currentAuth.isAuthenticated;
+      logoutBtn.classList.toggle("hidden", !authenticated);
+      logoutBtn.disabled = authBusy || !authenticated;
+      logoutBtn.classList.toggle("is-hovering", authenticated && sessionWidgetHovered);
+      logoutBtn.textContent = authenticated && sessionWidgetHovered ? "Sign out" : "Signed in";
+      if (!authenticated) {
+        logoutBtn.title = "";
+        return;
+      }
+      const expiry = formatExpiry(currentAuth.expiresAt);
+      logoutBtn.title = currentAuth.email ? `${currentAuth.email} signed in until ${expiry}` : `Signed in until ${expiry}`;
     }
     function setAuthBusyState(isBusy) {
       authBusy = isBusy;
-      emailInput.disabled = isBusy || currentAuth.isAuthenticated;
-      passwordInput.disabled = isBusy || currentAuth.isAuthenticated;
-      loginBtn.disabled = isBusy || currentAuth.isAuthenticated;
-      logoutBtn.disabled = isBusy || !currentAuth.isAuthenticated;
+      emailInput.disabled = isBusy;
+      passwordInput.disabled = isBusy;
+      loginBtn.disabled = isBusy;
+      syncSessionWidget();
       updateGenerateButton();
     }
     function setState(state) {
+      currentState = state;
+      appRoot.dataset.state = state;
       const isRunning = state === "running";
-      preflight.classList.toggle("hidden", isRunning);
-      running.classList.toggle("hidden", !isRunning);
-      completion.classList.toggle("hidden", state !== "completion");
+      preflight.classList.toggle("hidden", isRunning || !currentAuth.isAuthenticated);
+      running.classList.toggle("hidden", !isRunning || !currentAuth.isAuthenticated);
+      completion.classList.toggle("hidden", state !== "completion" || !currentAuth.isAuthenticated);
+      queueResize();
+    }
+    function resetRunUi() {
+      progressBar.style.width = "0%";
+      progressText.textContent = "0/0";
+      statusTicker.textContent = "Idle";
+      completionSummary.textContent = "";
+      completionReport.textContent = "";
+      retryBtn.classList.add("hidden");
+      setState("preflight");
+    }
+    function syncWarningBanner() {
+      const bannerWarning = [...activeWarnings.values()].find(
+        (warning) => warning.scope === "auth" || warning.key.startsWith("relay-")
+      );
+      setRelayBanner(bannerWarning ? bannerWarning.message : null);
+    }
+    function renderWarnings() {
+      const warningEntries = [...activeWarnings.values()];
+      warningList.textContent = "";
+      warnings.classList.toggle("hidden", warningEntries.length === 0);
+      for (const warning of warningEntries) {
+        const line = document.createElement("div");
+        line.className = "warning-line";
+        line.textContent = warning.message;
+        warningList.appendChild(line);
+      }
+      syncWarningBanner();
+      queueResize();
+    }
+    function clearWarnings(scopes) {
+      if (!scopes) {
+        activeWarnings.clear();
+        renderWarnings();
+        return;
+      }
+      const scopesToClear = new Set(Array.isArray(scopes) ? scopes : [scopes]);
+      for (const [key, warning] of activeWarnings.entries()) {
+        if (scopesToClear.has(warning.scope)) {
+          activeWarnings.delete(key);
+        }
+      }
+      renderWarnings();
+    }
+    function upsertWarning(warning) {
+      activeWarnings.set(warning.key, warning);
+      renderWarnings();
     }
     function hideCompletionBanner() {
       completionBanner.classList.add("hidden");
@@ -543,6 +708,7 @@ button:disabled {
         window.clearTimeout(bannerTimeout);
         bannerTimeout = null;
       }
+      queueResize();
     }
     function showCompletionBanner(message) {
       completionBannerText.textContent = message;
@@ -553,18 +719,26 @@ button:disabled {
       bannerTimeout = window.setTimeout(() => {
         hideCompletionBanner();
       }, 6e3);
+      queueResize();
     }
     function setRelayBanner(message) {
       if (!message) {
         relayBanner.classList.add("hidden");
+        queueResize();
         return;
       }
       relayBannerText.textContent = message;
       relayBanner.classList.remove("hidden");
+      queueResize();
     }
     function renderSkipped(list) {
-      if (list.length === 0) {
-        skippedList.textContent = "No skipped items.";
+      const hasSkipped = list.length > 0;
+      skippedHeading.textContent = `${list.length} skipped item${list.length === 1 ? "" : "s"}`;
+      skippedGroup.classList.toggle("hidden", !hasSkipped);
+      skippedGroup.setAttribute("aria-hidden", String(!hasSkipped));
+      skippedList.textContent = "";
+      if (!hasSkipped) {
+        queueResize();
         return;
       }
       const reasonLabels = {
@@ -573,70 +747,70 @@ button:disabled {
         MIXED_FILLS: "Mixed fills on node",
         OTHER: "Unable to process node"
       };
-      skippedList.textContent = "";
       for (const item of list) {
         const wrapper = document.createElement("div");
         wrapper.className = "skipped-item";
-        const title = document.createElement("div");
-        title.className = "skipped-title";
-        title.textContent = reasonLabels[item.reason] || item.reason;
-        const detail = document.createElement("div");
-        detail.className = "skipped-detail";
-        const sampleText = item.nodeName || item.nodeId || "";
-        const extra = item.detail ? ` \u2014 ${item.detail}` : "";
-        detail.textContent = sampleText ? `${sampleText}${extra}` : "No additional details provided.";
-        wrapper.appendChild(title);
-        wrapper.appendChild(detail);
+        const nodeLabel = document.createElement("span");
+        nodeLabel.className = "skipped-node";
+        nodeLabel.textContent = item.nodeName || item.nodeId || "Unknown node";
+        const reason = document.createElement("span");
+        reason.className = "skipped-reason";
+        const baseReason = reasonLabels[item.reason] || item.reason;
+        reason.textContent = item.detail ? `${baseReason} (${item.detail})` : baseReason;
+        wrapper.appendChild(nodeLabel);
+        wrapper.appendChild(document.createTextNode(": "));
+        wrapper.appendChild(reason);
         skippedList.appendChild(wrapper);
       }
+      queueResize();
     }
     function renderReport(container, summary) {
       if (summary.failed.length === 0) {
         container.textContent = "All nodes processed successfully.";
+        queueResize();
         return;
       }
       container.textContent = "";
       for (const failure of summary.failed) {
         const row = document.createElement("div");
         row.className = "report-line";
-        row.textContent = `${failure.label || failure.nodeId} \u2014 ${failure.reason}`;
+        row.textContent = `${failure.label || failure.nodeId} - ${failure.reason}`;
         container.appendChild(row);
       }
+      queueResize();
     }
     function renderAuth() {
-      authForm.classList.toggle("hidden", currentAuth.isAuthenticated);
-      authSession.classList.toggle("hidden", !currentAuth.isAuthenticated);
-      if (currentAuth.isAuthenticated) {
-        authBadge.textContent = "Signed in";
-        authBadge.className = "auth-badge auth-badge-success";
-        authHelper.textContent = "Relay access is ready for generation.";
-        authSessionText.textContent = `${currentAuth.email || "Relay session"} active until ${formatExpiry(currentAuth.expiresAt)}.`;
-        setRelayBanner(null);
+      const authenticated = currentAuth.isAuthenticated;
+      authPanel.classList.toggle("hidden", authenticated);
+      appContent.classList.toggle("hidden", !authenticated);
+      if (authenticated) {
+        authHelper.textContent = "Signed in and ready to generate alt text.";
+        clearWarnings("auth");
+        setState(currentState);
       } else if (currentAuth.isExpired) {
-        authBadge.textContent = "Expired";
-        authBadge.className = "auth-badge auth-badge-warning";
-        authHelper.textContent = "Saved relay session expired. Sign in again with your BBC email and the shared relay password.";
-        authSessionText.textContent = "";
+        authHelper.textContent = "Saved BBC:SW AI session expired. Sign in again with your BBC email and the shared password.";
         if (currentAuth.email) {
           emailInput.value = currentAuth.email;
         }
       } else {
-        authBadge.textContent = "Signed out";
-        authBadge.className = "auth-badge";
-        authHelper.textContent = "Sign in with your BBC email and the shared relay password to enable generation.";
-        authSessionText.textContent = "";
+        authHelper.textContent = "Sign in with your BBC email and the shared password to enable alt text generation.";
         if (currentAuth.email) {
           emailInput.value = currentAuth.email;
         }
       }
-      setAuthBusyState(authBusy);
+      if (!authenticated) {
+        sessionWidgetHovered = false;
+        resetRunUi();
+      }
+      syncSessionWidget();
+      queueResize();
     }
     loginForm.onsubmit = (event) => {
       event.preventDefault();
       const email = emailInput.value.trim();
       const password = passwordInput.value.trim();
       if (!email || !password) {
-        setRelayBanner("Enter your BBC email and the shared relay password.");
+        setRelayBanner("Enter your BBC email and the shared BBC:SW AI password.");
         return;
       }
       pendingLogin = true;
@@ -646,17 +820,36 @@ button:disabled {
     };
     logoutBtn.onclick = () => {
       pendingLogin = false;
+      hideCompletionBanner();
+      clearWarnings();
       setRelayBanner(null);
       postMessage({ type: "relay-logout" });
     };
+    logoutBtn.onmouseenter = () => {
+      sessionWidgetHovered = true;
+      syncSessionWidget();
+    };
+    logoutBtn.onmouseleave = () => {
+      sessionWidgetHovered = false;
+      syncSessionWidget();
+    };
+    logoutBtn.onfocus = () => {
+      sessionWidgetHovered = true;
+      syncSessionWidget();
+    };
+    logoutBtn.onblur = () => {
+      sessionWidgetHovered = false;
+      syncSessionWidget();
+    };
     generateBtn.onclick = () => {
+      clearWarnings();
       setState("running");
-      completion.classList.add("hidden");
       hideCompletionBanner();
       setRelayBanner(null);
       postMessage({ type: "start-generate", onlyFailed: false });
     };
     retryBtn.onclick = () => {
+      clearWarnings();
       setState("running");
       hideCompletionBanner();
       setRelayBanner(null);
@@ -678,28 +871,35 @@ button:disabled {
         if (pendingLogin && currentAuth.isAuthenticated) {
           pendingLogin = false;
           passwordInput.value = "";
-          showCompletionBanner("Relay signed in.");
+          showCompletionBanner(LOGIN_TOAST_MESSAGE);
         } else if (!currentAuth.isAuthenticated) {
           pendingLogin = false;
         }
         if (currentAuth.isExpired && !wasAuthenticated) {
-          setRelayBanner("Saved relay session expired. Sign in again.");
+          upsertWarning({
+            type: "warning",
+            key: "auth-session-expired",
+            scope: "auth",
+            message: "Saved BBC:SW AI session expired. Sign in again."
+          });
         }
         updateGenerateButton();
+        queueResize();
         return;
       }
       if (msg.type === "selection-report") {
         currentReport = msg.report;
         processableCount.textContent = String(currentReport.processable.length);
-        skippedCount.textContent = String(currentReport.skipped.length);
         renderSkipped(currentReport.skipped);
         updateGenerateButton();
+        queueResize();
         return;
       }
       if (msg.type === "run-start") {
         progressBar.style.width = "0%";
         progressText.textContent = `0/${msg.total}`;
         statusTicker.textContent = "Starting";
+        queueResize();
         return;
       }
       if (msg.type === "run-progress") {
@@ -711,7 +911,6 @@ button:disabled {
       }
       if (msg.type === "run-complete") {
         completionSummary.textContent = `${msg.summary.annotated} annotated. ${msg.summary.failed.length} failed.`;
-        skippedCount.textContent = String(msg.summary.skipped.length);
         renderSkipped(msg.summary.skipped);
         renderReport(completionReport, msg.summary);
         retryBtn.classList.toggle("hidden", msg.summary.failed.length === 0);
@@ -722,28 +921,36 @@ button:disabled {
         return;
       }
       if (msg.type === "run-failed") {
-        skippedCount.textContent = String(msg.summary.skipped.length);
+        completionSummary.textContent = `${msg.summary.annotated} annotated. ${msg.summary.failed.length} failed.`;
         renderSkipped(msg.summary.skipped);
         renderReport(completionReport, msg.summary);
         retryBtn.classList.toggle("hidden", msg.summary.failed.length === 0);
         setState("completion");
+        queueResize();
         return;
       }
       if (msg.type === "warning") {
-        warnings.classList.remove("hidden");
-        const line = document.createElement("div");
-        line.className = "warning-line";
-        line.textContent = msg.message;
-        warningList.appendChild(line);
-        if (msg.message.toLowerCase().includes("relay")) {
-          setRelayBanner(msg.message);
-        }
+        upsertWarning(msg);
       }
     };
+    if (typeof ResizeObserver !== "undefined") {
+      const resizeObserver = new ResizeObserver(() => {
+        queueResize();
+      });
+      resizeObserver.observe(appRoot);
+    }
+    window.addEventListener("resize", queueResize);
+    if ("fonts" in document) {
+      void document.fonts.ready.then(() => {
+        queueResize();
+      });
+    }
     renderAuth();
+    setAuthBusyState(false);
     updateGenerateButton();
     postMessage({ type: "ui-ready" });
     postMessage({ type: "scan-selection" });
+    queueResize();
   }
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", initUI);

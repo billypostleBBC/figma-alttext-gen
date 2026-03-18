@@ -11,21 +11,23 @@ declare const RELAY_BASE_URL: string;
 const RELAY_BASE_URL_PLACEHOLDER = "__RELAY_URL_NOT_CONFIGURED__";
 const DEFAULT_TIMEOUT_MS = 25000;
 const RETRYABLE_STATUS = new Set([429, 503]);
-const PER_IMAGE_OUTPUT_TOKENS = 512;
+const PER_IMAGE_OUTPUT_TOKENS = 1024;
 export const MAX_IMAGE_BYTES = 1_500_000;
+export const MAX_RELAY_REQUEST_BODY_BYTES = 950_000;
 const MAX_BASE64_CHARS = Math.ceil((MAX_IMAGE_BYTES * 4) / 3);
-
-export const IGNORE_NAMES = [
-  "BackgroundImage",
-  "Image/Video",
-  "Image",
-  "Article Image",
-  "Frame",
-  "Frame 1",
-  "Frame 2",
-  "Rectangle",
-  "Rectangle 1",
-];
+const ALT_TEXT_SYSTEM_PROMPT = [
+  "You write alt text for design-stage images.",
+  "Your job is to help a blind or low-vision person picture what is visibly present in the image.",
+  "Use only what is directly visible in the image.",
+  "Treat node names, frame names, filenames, source URLs, and surrounding marketing context as unreliable hints, not facts.",
+  "Never identify a hotel, venue, brand, location, product, or campaign unless that exact information is clearly visible in the image itself.",
+  "Never copy likely source captions, stock descriptions, or marketing copy.",
+  "Describe literal visual content only: the main subject, setting, notable objects, materials, colors, lighting, composition, and any obvious action.",
+  "Prefer concrete nouns and visible details over interpretation.",
+  "Avoid promotional or subjective wording such as grand, luxurious, upscale, elegant, welcoming, stunning, premium, beautiful, or sophisticated.",
+  "If something cannot be confirmed from the image alone, describe it generically.",
+  "Return one sentence of plain text only.",
+].join("\n");
 
 type RelayUrls = {
   authLoginUrl: string;
@@ -129,6 +131,13 @@ function formatMb(bytes: number): string {
   return (bytes / 1_000_000).toFixed(2);
 }
 
+function measureUtf8Bytes(text: string): number {
+  if (typeof TextEncoder !== "undefined") {
+    return new TextEncoder().encode(text).length;
+  }
+  return unescape(encodeURIComponent(text)).length;
+}
+
 function extractOrigin(url: string): string {
   const match = url.match(/^(https?:\/\/[^/]+)/i);
   if (!match || !match[1]) {
@@ -170,7 +179,7 @@ function resolveRelayUrls(): RelayUrls {
   }
 
   throw new Error(
-    "Relay URL must be the full relay responses URL, for example https://relay.example.com/v1/tools/alt-text-generator-relay/responses."
+    "Relay URL must be the full relay responses URL, for example https://5z97x9cmtm.eu-west-2.awsapprunner.com/v1/tools/figma-alt-text/responses."
   );
 }
 
@@ -247,41 +256,48 @@ async function fetchWithRetry(
   throw lastError ?? new Error("Unknown fetch error");
 }
 
-function buildPrompt(item: ProcessableItem, ignoreNames: string[]): string {
-  const name = item.nodeName && !ignoreNames.includes(item.nodeName) ? item.nodeName : "";
-  const frame = item.frameName && !ignoreNames.includes(item.frameName) ? item.frameName : "";
-
-  const contextParts = [];
-  if (name) contextParts.push(`nodeName: ${name}`);
-  if (frame) contextParts.push(`frameName: ${frame}`);
-
-  const context = contextParts.length ? `Context: ${contextParts.join(", ")}.` : "";
-  const ignoreLine = `ignoreNames: ${JSON.stringify(ignoreNames)}. If nodeName or frameName is in this list, ignore it.`;
+function buildPrompt(): string {
   const baseLines = [
-    "You are generating short, plain alt text for a design image.",
-    "Think of reading the page aloud over the phone: describe purpose or function, not visuals.",
-    `nodeId: ${item.nodeId}`,
-    context,
-    ignoreLine,
+    "Write alt text for the provided image.",
+    "Describe only what can be directly seen so a blind or low-vision user can picture the scene.",
     "Constraints:",
     "- alt must be a single sentence",
-    "- alt must be 8-12 words minimum and rich in detail",
-    "- include key subject, action, and context",
-    "- aim for 80-125 characters",
-    "- minimum 30-40 characters",
-    "- maximum about 250 characters",
-    "- no formatting, no quotes inside the alt",
-    "- put the most important information first",
-    "- keep it concise; if it needs more than a short phrase/sentence, it is too long",
-    "- use punctuation for clarity",
-    "- avoid words like 'image', 'picture', or 'icon' unless needed for disambiguation",
-    "- for logos, use '<Brand> logo'",
-    "- for icons, ensure the meaning or action is clear without nearby text",
+    "- usually 16-32 words; shorter is acceptable for simple logos or icons",
+    "- aim for roughly 110-220 characters when the image has meaningful detail",
+    "- put the most important visual information first",
+    "- include 2-4 concrete visible details such as objects, materials, colors, lighting, or background elements",
+    "- mention visible text only when it is legible and important",
+    "- avoid 'image of', 'photo of', filler verbs, and any marketing language",
+    "- do not include quotes, markdown, JSON, or labels like 'alt text:'",
   ];
 
   return [...baseLines, "Return only the alt text. Do not include JSON or markdown."]
     .filter(Boolean)
     .join("\n");
+}
+
+function buildResponsesRequestBody(model: string, imageBase64: string) {
+  return {
+    model,
+    instructions: ALT_TEXT_SYSTEM_PROMPT,
+    input: [
+      {
+        role: "user",
+        content: [
+          { type: "input_text", text: buildPrompt() },
+          { type: "input_image", image_url: `data:image/png;base64,${imageBase64}` },
+        ],
+      },
+    ],
+    temperature: 0,
+    max_output_tokens: PER_IMAGE_OUTPUT_TOKENS,
+  };
+}
+
+export function estimateRelayRequestBodyBytes(bytes: Uint8Array, model: string): number {
+  const imageBase64 = bytesToBase64(bytes);
+  const body = buildResponsesRequestBody(model, imageBase64);
+  return measureUtf8Bytes(JSON.stringify(body));
 }
 
 function maybeString(value: unknown): string | null {
@@ -393,9 +409,16 @@ function buildRelayError(status: number, body: string, headers: Headers): RateAw
     if (code === "token_cap_exceeded") {
       error.message =
         "Relay quota reached (403 token cap exceeded). Try later or contact the API admin.";
-    } else {
+    } else if (baseMessage === "Tool is inactive") {
+      error.message = "Relay access denied (403). Tool is inactive in the proxy admin dashboard.";
+    } else if (baseMessage === "Project is inactive") {
       error.message =
-        "Relay access denied (403). Ensure proxy project key and permissions are active.";
+        "Relay access denied (403). Project is inactive in the proxy admin dashboard.";
+    } else if (baseMessage === "No active API key for project") {
+      error.message =
+        "Relay access denied (403). No active OpenAI API key is set for the project.";
+    } else {
+      error.message = `Relay access denied (403). ${baseMessage}`;
     }
     return error;
   }
@@ -411,6 +434,47 @@ function buildRelayError(status: number, body: string, headers: Headers): RateAw
       source: retryAfterSeconds != null ? "retry-after" : rateInfo?.source,
       message: baseMessage,
     };
+    return error;
+  }
+
+  if (status === 502) {
+    const upstreamStatus =
+      typeof parsed?.details?.status === "number" ? parsed.details.status : null;
+    const upstreamMessage =
+      maybeString(parsed?.details?.upstream?.error?.message) ||
+      maybeString(parsed?.details?.upstream?.message) ||
+      maybeString(parsed?.details?.upstream?.error?.code);
+    const upstreamCode =
+      maybeString(parsed?.details?.upstream?.error?.code) ||
+      maybeString(parsed?.details?.upstream?.code);
+    const normalizedUpstreamMessage = upstreamMessage ? upstreamMessage.toLowerCase() : "";
+    const missingModelRequestScope =
+      normalizedUpstreamMessage.includes("missing scopes: model.request") ||
+      normalizedUpstreamMessage.includes("missing scope: model.request");
+    const insufficientPermissions =
+      normalizedUpstreamMessage.includes("insufficient permissions") ||
+      upstreamCode === "insufficient_permissions";
+
+    if (baseMessage.toLowerCase().includes("openai request failed")) {
+      if (upstreamStatus === 401 && missingModelRequestScope) {
+        error.message =
+          "Relay upstream failed (502). The OpenAI project key is missing required scopes. Set Model capabilities to Request and Responses API to Write, or use an unrestricted project key.";
+        return error;
+      }
+      if (upstreamStatus === 401 && insufficientPermissions) {
+        error.message =
+          "Relay upstream failed (502). The OpenAI project key or its owning project role does not allow model requests. Verify Model capabilities=Request, Responses API=Write, and that the key owner is a Project Member or Owner.";
+        return error;
+      }
+      const upstreamDetail = [upstreamStatus ? `OpenAI ${upstreamStatus}` : null, upstreamMessage]
+        .filter(Boolean)
+        .join(": ");
+      error.message = upstreamDetail
+        ? `Relay upstream failed (502). ${upstreamDetail}`
+        : "Relay upstream failed (502). Check the admin-side provider key or proxy credentials and retry.";
+    } else {
+      error.message = `Relay upstream failed (502). Check proxy/provider configuration and retry. ${baseMessage}`;
+    }
     return error;
   }
 
@@ -469,23 +533,8 @@ export async function generateAltText(
   assertImagePayloadSize(item.imageBytes);
 
   const imageBase64 = bytesToBase64(item.imageBytes);
-  const prompt = buildPrompt(item, IGNORE_NAMES);
   const { responsesUrl } = resolveRelayUrls();
-
-  const body = {
-    model: config.model,
-    input: [
-      {
-        role: "user",
-        content: [
-          { type: "input_text", text: prompt },
-          { type: "input_image", image_url: `data:image/png;base64,${imageBase64}` },
-        ],
-      },
-    ],
-    temperature: 0,
-    max_output_tokens: PER_IMAGE_OUTPUT_TOKENS,
-  };
+  const body = buildResponsesRequestBody(config.model, imageBase64);
 
   const res = await fetchWithRetry(
     responsesUrl,

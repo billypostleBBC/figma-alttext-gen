@@ -3,7 +3,7 @@ import http from "node:http";
 
 const RELAY_HOST = String(process.env.RELAY_HOST || process.env.HOST || "0.0.0.0").trim();
 const RELAY_PORT = Number(process.env.RELAY_PORT || 8787);
-const MAX_BODY_BYTES = Number(process.env.RELAY_MAX_BODY_BYTES || 4_000_000);
+const MAX_BODY_BYTES = Number(process.env.RELAY_MAX_BODY_BYTES || 1_048_576);
 const RELAY_SESSION_TTL_HOURS = Number(process.env.RELAY_SESSION_TTL_HOURS || 24);
 const relayPassword = String(
   process.env.RELAY_SHARED_PASSWORD || process.env.RELAY_PASSWORD || ""
@@ -315,7 +315,7 @@ server.listen(RELAY_PORT, RELAY_HOST, () => {
   console.log(`[relay-server] healthz http://${listenHost}:${RELAY_PORT}/healthz`);
   console.log(`[relay-server] login http://${listenHost}:${RELAY_PORT}/v1/auth/login`);
   console.log(
-    `[relay-server] responses http://${listenHost}:${RELAY_PORT}/v1/tools/alt-text-generator-relay/responses`
+    `[relay-server] responses http://${listenHost}:${RELAY_PORT}/v1/tools/figma-alt-text/responses`
   );
   console.log(`[relay-server] forwarding to ${proxyResponsesUrl}`);
 });
