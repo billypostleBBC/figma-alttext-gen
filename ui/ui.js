@@ -3,11 +3,9 @@
   // ui/ui.ts
   var DEFAULT_AUTH_STATE = {
     isAuthenticated: false,
-    isExpired: false,
-    email: null,
-    expiresAt: null
+    configured: false,
+    tokenPreview: null
   };
-  var LOGIN_TOAST_MESSAGE = "You're logged in for today. You won't need to sign in again until tomorrow.";
   function requireElement(id) {
     const element = document.getElementById(id);
     if (!element) {
@@ -19,11 +17,11 @@
     const appRoot = requireElement("appRoot");
     const authPanel = requireElement("authPanel");
     const appContent = requireElement("appContent");
-    const loginForm = requireElement("loginForm");
-    const emailInput = requireElement("emailInput");
-    const passwordInput = requireElement("passwordInput");
-    const loginBtn = requireElement("loginBtn");
-    const logoutBtn = requireElement("logoutBtn");
+    const clearTokenHeaderBtn = requireElement("clearTokenHeaderBtn");
+    const activationForm = requireElement("activationForm");
+    const tokenInput = requireElement("tokenInput");
+    const activateBtn = requireElement("activateBtn");
+    const clearTokenBtn = requireElement("clearTokenBtn");
     const authHelper = requireElement("authHelper");
     const generateBtn = requireElement("generateBtn");
     const retryBtn = requireElement("retryBtn");
@@ -51,10 +49,8 @@
     let currentAuth = DEFAULT_AUTH_STATE;
     let currentReport = { processable: [], skipped: [] };
     let authBusy = false;
-    let pendingLogin = false;
     let bannerTimeout = null;
     let resizeFrame = null;
-    let sessionWidgetHovered = false;
     let currentState = "preflight";
     const activeWarnings = /* @__PURE__ */ new Map();
     function postMessage(message) {
@@ -69,43 +65,15 @@
         postMessage({ type: "resize-ui", height });
       });
     }
-    function formatExpiry(expiresAt) {
-      if (!expiresAt) return "unknown expiry";
-      const date = new Date(expiresAt);
-      if (Number.isNaN(date.getTime())) return "unknown expiry";
-      return date.toLocaleString(void 0, {
-        day: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-        month: "short"
-      });
-    }
     function updateGenerateButton() {
       const processable = currentReport.processable.length > 0;
       const gate = gateCheckbox.checked;
       generateBtn.disabled = !(processable && gate && currentAuth.isAuthenticated && !authBusy);
       retryBtn.disabled = !(currentAuth.isAuthenticated && !authBusy);
-    }
-    function syncSessionWidget() {
-      const authenticated = currentAuth.isAuthenticated;
-      logoutBtn.classList.toggle("hidden", !authenticated);
-      logoutBtn.disabled = authBusy || !authenticated;
-      logoutBtn.classList.toggle("is-hovering", authenticated && sessionWidgetHovered);
-      logoutBtn.textContent = authenticated && sessionWidgetHovered ? "Sign out" : "Signed in";
-      if (!authenticated) {
-        logoutBtn.title = "";
-        return;
-      }
-      const expiry = formatExpiry(currentAuth.expiresAt);
-      logoutBtn.title = currentAuth.email ? `${currentAuth.email} signed in until ${expiry}` : `Signed in until ${expiry}`;
-    }
-    function setAuthBusyState(isBusy) {
-      authBusy = isBusy;
-      emailInput.disabled = isBusy;
-      passwordInput.disabled = isBusy;
-      loginBtn.disabled = isBusy;
-      syncSessionWidget();
-      updateGenerateButton();
+      activateBtn.disabled = authBusy;
+      clearTokenBtn.disabled = authBusy || !currentAuth.isAuthenticated;
+      clearTokenHeaderBtn.disabled = authBusy;
+      clearTokenHeaderBtn.classList.toggle("hidden", !currentAuth.isAuthenticated);
     }
     function setState(state) {
       currentState = state;
@@ -244,62 +212,47 @@
       authPanel.classList.toggle("hidden", authenticated);
       appContent.classList.toggle("hidden", !authenticated);
       if (authenticated) {
-        authHelper.textContent = "Signed in and ready to generate alt text.";
+        authHelper.textContent = currentAuth.tokenPreview ? `Activation token saved (${currentAuth.tokenPreview}).` : "Activation token saved.";
         clearWarnings("auth");
         setState(currentState);
-      } else if (currentAuth.isExpired) {
-        authHelper.textContent = "Saved BBC:SW AI session expired. Sign in again with your BBC email and the shared password.";
-        if (currentAuth.email) {
-          emailInput.value = currentAuth.email;
-        }
       } else {
-        authHelper.textContent = "Sign in with your BBC email and the shared password to enable alt text generation.";
-        if (currentAuth.email) {
-          emailInput.value = currentAuth.email;
-        }
+        authHelper.textContent = "Enter the activation token for this tool to enable generation.";
       }
       if (!authenticated) {
-        sessionWidgetHovered = false;
         resetRunUi();
       }
-      syncSessionWidget();
       queueResize();
     }
-    loginForm.onsubmit = (event) => {
+    function setAuthBusy(isBusy) {
+      authBusy = isBusy;
+      tokenInput.disabled = isBusy;
+      updateGenerateButton();
+    }
+    activationForm.onsubmit = (event) => {
       event.preventDefault();
-      const email = emailInput.value.trim();
-      const password = passwordInput.value.trim();
-      if (!email || !password) {
-        setRelayBanner("Enter your BBC email and the shared BBC:SW AI password.");
+      const token = tokenInput.value.trim();
+      if (!token) {
+        setRelayBanner("Enter an activation token.");
         return;
       }
-      pendingLogin = true;
+      setAuthBusy(true);
       setRelayBanner(null);
-      setAuthBusyState(true);
-      postMessage({ type: "relay-login", email, password });
+      postMessage({ type: "save-relay-token", token });
     };
-    logoutBtn.onclick = () => {
-      pendingLogin = false;
+    clearTokenBtn.onclick = () => {
+      setAuthBusy(true);
       hideCompletionBanner();
       clearWarnings();
       setRelayBanner(null);
-      postMessage({ type: "relay-logout" });
+      tokenInput.value = "";
+      postMessage({ type: "clear-relay-token" });
     };
-    logoutBtn.onmouseenter = () => {
-      sessionWidgetHovered = true;
-      syncSessionWidget();
-    };
-    logoutBtn.onmouseleave = () => {
-      sessionWidgetHovered = false;
-      syncSessionWidget();
-    };
-    logoutBtn.onfocus = () => {
-      sessionWidgetHovered = true;
-      syncSessionWidget();
-    };
-    logoutBtn.onblur = () => {
-      sessionWidgetHovered = false;
-      syncSessionWidget();
+    clearTokenHeaderBtn.onclick = () => {
+      setAuthBusy(true);
+      hideCompletionBanner();
+      clearWarnings();
+      setRelayBanner(null);
+      postMessage({ type: "clear-relay-token" });
     };
     generateBtn.onclick = () => {
       clearWarnings();
@@ -324,25 +277,9 @@
       const msg = event.data.pluginMessage;
       if (!msg) return;
       if (msg.type === "relay-auth-state") {
-        const wasAuthenticated = currentAuth.isAuthenticated;
         currentAuth = msg.auth;
+        setAuthBusy(false);
         renderAuth();
-        setAuthBusyState(false);
-        if (pendingLogin && currentAuth.isAuthenticated) {
-          pendingLogin = false;
-          passwordInput.value = "";
-          showCompletionBanner(LOGIN_TOAST_MESSAGE);
-        } else if (!currentAuth.isAuthenticated) {
-          pendingLogin = false;
-        }
-        if (currentAuth.isExpired && !wasAuthenticated) {
-          upsertWarning({
-            type: "warning",
-            key: "auth-session-expired",
-            scope: "auth",
-            message: "Saved BBC:SW AI session expired. Sign in again."
-          });
-        }
         updateGenerateButton();
         queueResize();
         return;
@@ -406,7 +343,6 @@
       });
     }
     renderAuth();
-    setAuthBusyState(false);
     updateGenerateButton();
     postMessage({ type: "ui-ready" });
     postMessage({ type: "scan-selection" });

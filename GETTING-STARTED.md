@@ -17,19 +17,24 @@ npm run build
 Current production default:
 
 ```text
-https://5z97x9cmtm.eu-west-2.awsapprunner.com/v1/tools/figma-alt-text/responses
+https://jcarmqwi6v.eu-west-2.awsapprunner.com/v1/tools/alt-text-gen/responses
 ```
 
 Override `RELAY_BASE_URL` only when you need a different environment or a local relay.
 `RELAY_BASE_URL` must always be the full shared relay `.../v1/tools/<tool-slug>/responses` endpoint.
-Partial origins such as `https://5z97x9cmtm.eu-west-2.awsapprunner.com` are rejected at build time.
+Partial origins such as `https://jcarmqwi6v.eu-west-2.awsapprunner.com` are rejected at build time.
+
+This repo does not bundle the relay token.
+End users activate the tool in the plugin UI by entering the tool's `rt.*` token.
 
 ## Production Path
 This plugin is a distributed client. The production pattern is:
 1. Use the existing shared relay for the environment.
 2. Create or find this tool in the proxy admin dashboard.
-3. Confirm the tool slug is still `figma-alt-text`.
-4. Rebuild with an override only if you intentionally change environment or tool slug.
+3. Confirm the tool slug is still `alt-text-gen`.
+4. Mint or rotate the tool's relay token in admin if needed.
+5. Share that token with the users who should be able to activate the plugin.
+6. Rebuild with an override only if you intentionally change environment or tool slug.
 
 Provision the tool against SW API Proxy using the onboarding runbook at:
 `/Users/PostlBW1/BBC Dropbox/Billy Postle/BBC Storyworks Design/4 Product Design/Tools/SW API Proxy/docs/tool-onboarding.md`
@@ -37,41 +42,27 @@ Provision the tool against SW API Proxy using the onboarding runbook at:
 Do not:
 - Build a distributed plugin against `localhost`
 - Point the plugin directly at `/proxy/v1`
-- Embed a tool bearer token in the plugin bundle
+- Embed a proxy tool bearer token in the plugin bundle
 - Deploy a separate production relay for this plugin
-
-This repo includes a minimal relay server that exposes:
-- `GET /healthz`
-- `POST /v1/auth/login`
-- `POST /v1/tools/:toolSlug/responses`
-
-You can run it locally for development:
-
-```bash
-RELAY_SHARED_PASSWORD="shared-relay-password" \
-OPENAI_BASE_URL="https://<proxy-host>/proxy/v1" \
-OPENAI_API_KEY="<tool bearer token>" \
-npm run relay:server
-```
+- Reintroduce email/password relay login for this tool
 
 ## Local Development Only
 `localhost` is valid only on the same machine running the relay.
 
-```bash
-RELAY_SHARED_PASSWORD="shared-relay-password" \
-OPENAI_BASE_URL="https://<proxy-host>/proxy/v1" \
-OPENAI_API_KEY="<tool bearer token>" \
-npm run relay:local
+If you need to test against a different relay target locally, build with an explicit URL override:
 
-RELAY_BASE_URL="http://localhost:8787/v1/tools/figma-alt-text/responses" npm run build
+```bash
+RELAY_BASE_URL="http://localhost:8787/v1/tools/alt-text-gen/responses" \
+npm run build
 ```
 
-Legacy `PROXY_BASE_URL` / `PROXY_TOOL_TOKEN` env names still work for local development, but the current contract is `OPENAI_BASE_URL`, `OPENAI_API_KEY`, and `RELAY_SHARED_PASSWORD`.
+The production contract for the shipped plugin is only:
+- `RELAY_BASE_URL`
 
 ## Use the Plugin
 1. Select one or more layers that use **image fills**.
 2. Run **Alt Text Generator**.
-3. Sign in with your BBC email and the shared relay password.
+3. Enter the activation token and click **Activate**.
 4. Tick the preflight confirmation checkbox.
 5. Click **Generate Alt Text**.
 
@@ -84,8 +75,8 @@ The shared relay then calls the SW API Proxy `POST /proxy/v1/responses` endpoint
 ## If Something Fails
 - **Build fails with relay URL validation**: Use the full relay responses URL, not just the relay origin.
 - **403 "Tool is inactive" with no usage logged**: The build is probably pointing at the wrong tool slug or wrong environment. Compare `RELAY_BASE_URL` with the exact `relayResponsesUrl` shown for the tool in admin.
-- **Relay login failed**: Use your BBC email and the shared relay password.
-- **Relay session expired**: Sign in again, then retry generation.
+- **Plugin says activation token is required**: Enter the tool's `rt.*` token in the activation panel.
+- **401 from relay generation**: The activation token is invalid, revoked, expired, or mismatched to the tool. Rotate it in admin and activate again.
 - **401/403 from relay generation**: Contact the API admin to verify tool status, project key configuration, and quota.
 - **502 mentioning missing scopes or insufficient permissions**: The OpenAI project key behind the relay must allow `Model capabilities: Request` and `Responses API: Write`. If the key is restricted, also confirm the key owner is a Project Member or Owner in that OpenAI project.
 - **502 with "OpenAI request failed"**: Check the admin-side provider key or proxy credentials. Revoked or rotated keys will cause this.

@@ -2,35 +2,21 @@ import {
   ProcessableItem,
   RateLimitInfo,
   RelayConfig,
-  RelayLoginResponse,
   RelayResponse,
 } from "./types";
+import { ALT_TEXT_SYSTEM_PROMPT, ALT_TEXT_USER_PROMPT } from "./altTextPrompt";
 
 declare const RELAY_BASE_URL: string;
 
 const RELAY_BASE_URL_PLACEHOLDER = "__RELAY_URL_NOT_CONFIGURED__";
 const DEFAULT_TIMEOUT_MS = 25000;
 const RETRYABLE_STATUS = new Set([429, 503]);
-const PER_IMAGE_OUTPUT_TOKENS = 1024;
+const PER_IMAGE_OUTPUT_TOKENS = 120;
 export const MAX_IMAGE_BYTES = 1_500_000;
 export const MAX_RELAY_REQUEST_BODY_BYTES = 950_000;
 const MAX_BASE64_CHARS = Math.ceil((MAX_IMAGE_BYTES * 4) / 3);
-const ALT_TEXT_SYSTEM_PROMPT = [
-  "You write alt text for design-stage images.",
-  "Your job is to help a blind or low-vision person picture what is visibly present in the image.",
-  "Use only what is directly visible in the image.",
-  "Treat node names, frame names, filenames, source URLs, and surrounding marketing context as unreliable hints, not facts.",
-  "Never identify a hotel, venue, brand, location, product, or campaign unless that exact information is clearly visible in the image itself.",
-  "Never copy likely source captions, stock descriptions, or marketing copy.",
-  "Describe literal visual content only: the main subject, setting, notable objects, materials, colors, lighting, composition, and any obvious action.",
-  "Prefer concrete nouns and visible details over interpretation.",
-  "Avoid promotional or subjective wording such as grand, luxurious, upscale, elegant, welcoming, stunning, premium, beautiful, or sophisticated.",
-  "If something cannot be confirmed from the image alone, describe it generically.",
-  "Return one sentence of plain text only.",
-].join("\n");
 
 type RelayUrls = {
-  authLoginUrl: string;
   responsesUrl: string;
 };
 
@@ -38,6 +24,45 @@ type RateAwareError = Error & {
   rateInfo?: RateLimitInfo | null;
   status?: number;
 };
+
+function stringifyUnknown(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (value instanceof Error) return value.message || value.name;
+  if (value && typeof value === "object") {
+    const message =
+      (value as { message?: unknown }).message ||
+      (value as { error?: { message?: unknown } }).error?.message ||
+      (value as { details?: { message?: unknown } }).details?.message;
+    if (typeof message === "string" && message.trim()) {
+      return message;
+    }
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return String(value);
+    }
+  }
+  return String(value);
+}
+
+function normalizeFetchError(error: unknown, url: string): Error {
+  const raw = stringifyUnknown(error).trim();
+  const message = raw || "Unknown network error";
+  const lower = message.toLowerCase();
+
+  if (
+    lower.includes("failed to fetch") ||
+    lower.includes("load failed") ||
+    lower.includes("networkerror") ||
+    lower.includes("cors")
+  ) {
+    return new Error(
+      `Relay request could not reach ${url}. If the browser console shows a CORS or preflight error, the relay must allow OPTIONS and return Access-Control-Allow-Origin plus Access-Control-Allow-Headers for Authorization and Content-Type.`
+    );
+  }
+
+  return new Error(message);
+}
 
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -173,14 +198,24 @@ function resolveRelayUrls(): RelayUrls {
 
   if (/\/v1\/tools\/[^/]+\/responses$/i.test(normalized) || /\/responses$/i.test(normalized)) {
     return {
-      authLoginUrl: `${origin}/v1/auth/login`,
       responsesUrl: normalized,
     };
   }
 
   throw new Error(
-    "Relay URL must be the full relay responses URL, for example https://5z97x9cmtm.eu-west-2.awsapprunner.com/v1/tools/figma-alt-text/responses."
+    "Relay URL must be the full relay responses URL, for example https://jcarmqwi6v.eu-west-2.awsapprunner.com/v1/tools/alt-text-gen/responses."
   );
+}
+
+export function validateRelayBearerToken(token: string): string {
+  const trimmed = String(token || "").trim();
+  if (!trimmed) {
+    throw new Error("Activation token is required.");
+  }
+  if (!/^rt\./.test(trimmed)) {
+    throw new Error("Activation token is invalid. Expected an rt.* relay token.");
+  }
+  return trimmed;
 }
 
 export function assertImagePayloadSize(bytes: Uint8Array): void {
@@ -242,7 +277,7 @@ async function fetchWithRetry(
       return res;
     } catch (err) {
       if (timeoutId) clearTimeout(timeoutId);
-      lastError = err;
+      lastError = normalizeFetchError(err, url);
       if (attempt < retries) {
         const backoff = 500 * Math.pow(2, attempt) + Math.floor(Math.random() * 250);
         await sleep(backoff);
@@ -256,26 +291,6 @@ async function fetchWithRetry(
   throw lastError ?? new Error("Unknown fetch error");
 }
 
-function buildPrompt(): string {
-  const baseLines = [
-    "Write alt text for the provided image.",
-    "Describe only what can be directly seen so a blind or low-vision user can picture the scene.",
-    "Constraints:",
-    "- alt must be a single sentence",
-    "- usually 16-32 words; shorter is acceptable for simple logos or icons",
-    "- aim for roughly 110-220 characters when the image has meaningful detail",
-    "- put the most important visual information first",
-    "- include 2-4 concrete visible details such as objects, materials, colors, lighting, or background elements",
-    "- mention visible text only when it is legible and important",
-    "- avoid 'image of', 'photo of', filler verbs, and any marketing language",
-    "- do not include quotes, markdown, JSON, or labels like 'alt text:'",
-  ];
-
-  return [...baseLines, "Return only the alt text. Do not include JSON or markdown."]
-    .filter(Boolean)
-    .join("\n");
-}
-
 function buildResponsesRequestBody(model: string, imageBase64: string) {
   return {
     model,
@@ -284,7 +299,7 @@ function buildResponsesRequestBody(model: string, imageBase64: string) {
       {
         role: "user",
         content: [
-          { type: "input_text", text: buildPrompt() },
+          { type: "input_text", text: ALT_TEXT_USER_PROMPT },
           { type: "input_image", image_url: `data:image/png;base64,${imageBase64}` },
         ],
       },
@@ -354,39 +369,6 @@ function getRelayErrorBaseMessage(body: string): {
   return { baseMessage, code, parsed };
 }
 
-function buildRelayLoginError(status: number, body: string, headers: Headers): RateAwareError {
-  const { baseMessage, parsed } = getRelayErrorBaseMessage(body);
-  const retryAfterSeconds =
-    parseRetryAfter(headers) ??
-    (typeof parsed?.details?.retryAfterSeconds === "number"
-      ? parsed.details.retryAfterSeconds
-      : null);
-
-  const error = new Error(baseMessage) as RateAwareError;
-  error.status = status;
-
-  if (status === 400) {
-    error.message = "Relay login request was invalid. Enter your BBC email and relay password.";
-    return error;
-  }
-
-  if (status === 401) {
-    error.message = "Relay login failed. Use your BBC email and the shared relay password.";
-    return error;
-  }
-
-  if (status === 429) {
-    error.message =
-      retryAfterSeconds != null
-        ? `Relay login is temporarily rate limited. Retry in about ${retryAfterSeconds}s.`
-        : "Relay login is temporarily rate limited. Retry shortly.";
-    return error;
-  }
-
-  error.message = `Relay login failed (${status}): ${baseMessage}`;
-  return error;
-}
-
 function buildRelayError(status: number, body: string, headers: Headers): RateAwareError {
   const { baseMessage, code, parsed } = getRelayErrorBaseMessage(body);
   const retryAfterSeconds =
@@ -400,7 +382,8 @@ function buildRelayError(status: number, body: string, headers: Headers): RateAw
   error.status = status;
 
   if (status === 401) {
-    error.message = "Relay session is missing, invalid, or expired (401). Sign in again.";
+    error.message =
+      "Relay token is missing, invalid, revoked, or expired (401). Enter a valid activation token and try again.";
     return error;
   }
 
@@ -481,50 +464,6 @@ function buildRelayError(status: number, body: string, headers: Headers): RateAw
   return error;
 }
 
-export async function loginToRelay(
-  email: string,
-  password: string
-): Promise<RelayLoginResponse> {
-  const trimmedEmail = email.trim().toLowerCase();
-  const trimmedPassword = password.trim();
-  if (!trimmedEmail || !trimmedPassword) {
-    throw new Error("Relay login requires both email and password.");
-  }
-
-  const { authLoginUrl } = resolveRelayUrls();
-  const res = await fetchWithRetry(
-    authLoginUrl,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        email: trimmedEmail,
-        password: trimmedPassword,
-      }),
-    },
-    1
-  );
-
-  if (!res.ok) {
-    const text = await res.text();
-    throw buildRelayLoginError(res.status, text, res.headers);
-  }
-
-  const data = await res.json().catch(() => null);
-  const token = maybeString(data?.token);
-  const expiresAt = maybeString(data?.expiresAt);
-  const expiresAtMs = expiresAt ? Date.parse(expiresAt) : Number.NaN;
-
-  if (!token || !token.startsWith("st.")) {
-    throw new Error("Relay login returned an invalid session token.");
-  }
-  if (!expiresAt || Number.isNaN(expiresAtMs)) {
-    throw new Error("Relay login returned an invalid session expiry.");
-  }
-
-  return { token, expiresAt };
-}
-
 export async function generateAltText(
   item: ProcessableItem,
   config: RelayConfig
@@ -540,7 +479,7 @@ export async function generateAltText(
     {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${config.sessionToken}`,
+        Authorization: `Bearer ${config.bearerToken}`,
         "Content-Type": "application/json",
       },
       body: JSON.stringify(body),

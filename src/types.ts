@@ -44,26 +44,16 @@ export type RunSummary = {
 
 export type RelayAuthState = {
   isAuthenticated: boolean;
-  isExpired: boolean;
-  email: string | null;
-  expiresAt: string | null;
-};
-
-export type RelayLoginResponse = {
-  token: string;
-  expiresAt: string;
-};
-
-export type StoredRelaySession = RelayLoginResponse & {
-  email: string;
+  configured: boolean;
+  tokenPreview: string | null;
 };
 
 export type UiToPluginMessage =
   | { type: "ui-ready" }
   | { type: "resize-ui"; height: number }
   | { type: "scan-selection" }
-  | { type: "relay-login"; email: string; password: string }
-  | { type: "relay-logout" }
+  | { type: "save-relay-token"; token: string }
+  | { type: "clear-relay-token" }
   | { type: "start-generate"; onlyFailed: boolean }
   | { type: "stop-generate" };
 
@@ -83,7 +73,7 @@ export type PluginToUiMessage =
 
 export type RelayConfig = {
   model: string;
-  sessionToken: string;
+  bearerToken: string;
 };
 
 export type RateLimitInfo = {

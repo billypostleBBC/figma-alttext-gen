@@ -14,9 +14,9 @@
 - [ ] Spot-check `dist/code.js` and `ui/index.html` are updated.
 
 ## Pilot QA
-- [ ] Relay sign-in works with BBC email + shared relay password.
-- [ ] Returned relay session is reused after reopening the plugin until expiry.
-- [ ] Expired or invalid relay session forces sign-in again.
+- [ ] Plugin opens with an activation token field instead of email/password sign-in.
+- [ ] Generation works after entering a valid activation token.
+- [ ] Invalid or revoked relay token surfaces a clear activation warning.
 - [ ] Single image fill selection generates alt text.
 - [ ] Multiple selections: only image fills processed; others skipped with reasons.
 - [ ] Mixed fills are skipped with reason.

@@ -6,20 +6,19 @@ import {
   RelayConfig,
   RelayResponse,
   SelectionReport,
-  StoredRelaySession,
   UiToPluginMessage,
 } from "./types";
 import {
   estimateRelayRequestBodyBytes,
   generateAltText,
-  loginToRelay,
   MAX_IMAGE_BYTES,
   MAX_RELAY_REQUEST_BODY_BYTES,
+  validateRelayBearerToken,
 } from "./relay";
 import { writeAltText, writePluginData } from "./annotate";
 
-const FIXED_MODEL = "gpt-5-mini";
-const RELAY_SESSION_STORAGE_KEY = "relaySession";
+const FIXED_MODEL = "gpt-4.1-nano";
+const RELAY_TOKEN_STORAGE_KEY = "relayActivationToken";
 const UI_WIDTH = 420;
 const UI_DEFAULT_HEIGHT = 360;
 const UI_MIN_HEIGHT = 240;
@@ -36,10 +35,36 @@ let selectionRefreshInFlight = false;
 let selectionRefreshQueued = false;
 let relayAuthState: RelayAuthState = {
   isAuthenticated: false,
-  isExpired: false,
-  email: null,
-  expiresAt: null,
+  configured: false,
+  tokenPreview: null,
 };
+
+function getErrorMessage(error: unknown): string {
+  if (typeof error === "string") {
+    return error;
+  }
+  if (error instanceof Error) {
+    const messageValue = error.message;
+    if (typeof messageValue === "string" && messageValue.trim()) {
+      return messageValue;
+    }
+  }
+  if (error && typeof error === "object") {
+    const message =
+      (error as { message?: unknown }).message ||
+      (error as { error?: { message?: unknown } }).error?.message ||
+      (error as { details?: { message?: unknown } }).details?.message;
+    if (typeof message === "string" && message.trim()) {
+      return message;
+    }
+    try {
+      return JSON.stringify(error);
+    } catch {
+      return String(error);
+    }
+  }
+  return String(error);
+}
 
 function post(message: PluginToUiMessage) {
   figma.ui.postMessage(message);
@@ -58,92 +83,41 @@ function clampUiHeight(height: number): number {
   return Math.min(UI_MAX_HEIGHT, Math.max(UI_MIN_HEIGHT, Math.round(height)));
 }
 
-function buildSignedOutAuthState(partial?: Partial<RelayAuthState>): RelayAuthState {
-  return {
-    isAuthenticated: false,
-    isExpired: false,
-    email: null,
-    expiresAt: null,
-    ...partial,
-  };
-}
-
-function isStoredRelaySession(value: unknown): value is StoredRelaySession {
-  if (!value || typeof value !== "object") return false;
-  const candidate = value as Record<string, unknown>;
-  return (
-    typeof candidate.email === "string" &&
-    typeof candidate.expiresAt === "string" &&
-    typeof candidate.token === "string" &&
-    candidate.token.startsWith("st.")
-  );
-}
-
-function parseExpiryMs(expiresAt: string): number | null {
-  const timestamp = Date.parse(expiresAt);
-  return Number.isNaN(timestamp) ? null : timestamp;
-}
-
-async function clearStoredRelaySession() {
-  await figma.clientStorage.setAsync(RELAY_SESSION_STORAGE_KEY, null);
-}
-
-async function saveStoredRelaySession(session: StoredRelaySession) {
-  await figma.clientStorage.setAsync(RELAY_SESSION_STORAGE_KEY, session);
-}
-
-async function readStoredRelaySession(): Promise<{
-  auth: RelayAuthState;
-  session: StoredRelaySession | null;
-}> {
-  const stored = await figma.clientStorage.getAsync(RELAY_SESSION_STORAGE_KEY);
-  if (!isStoredRelaySession(stored)) {
-    if (stored != null) {
-      await clearStoredRelaySession();
-    }
+function buildRelayAuthState(token: string | null): RelayAuthState {
+  try {
+    const validated = validateRelayBearerToken(token || "");
     return {
-      auth: buildSignedOutAuthState(),
-      session: null,
-    };
-  }
-
-  const expiresAtMs = parseExpiryMs(stored.expiresAt);
-  if (expiresAtMs == null) {
-    await clearStoredRelaySession();
-    return {
-      auth: buildSignedOutAuthState(),
-      session: null,
-    };
-  }
-
-  if (expiresAtMs <= Date.now()) {
-    await clearStoredRelaySession();
-    return {
-      auth: buildSignedOutAuthState({
-        isExpired: true,
-        email: stored.email,
-        expiresAt: stored.expiresAt,
-      }),
-      session: null,
-    };
-  }
-
-  return {
-    auth: {
       isAuthenticated: true,
-      isExpired: false,
-      email: stored.email,
-      expiresAt: stored.expiresAt,
-    },
-    session: stored,
-  };
+      configured: true,
+      tokenPreview: `${validated.slice(0, 5)}...${validated.slice(-4)}`,
+    };
+  } catch {
+    return {
+      isAuthenticated: false,
+      configured: false,
+      tokenPreview: null,
+    };
+  }
 }
 
-async function syncRelayAuthState(): Promise<StoredRelaySession | null> {
-  const { auth, session } = await readStoredRelaySession();
-  relayAuthState = auth;
-  post({ type: "relay-auth-state", auth });
-  return session;
+async function readStoredRelayToken(): Promise<string | null> {
+  const stored = await figma.clientStorage.getAsync(RELAY_TOKEN_STORAGE_KEY);
+  return typeof stored === "string" && stored.trim() ? stored.trim() : null;
+}
+
+async function saveStoredRelayToken(token: string) {
+  await figma.clientStorage.setAsync(RELAY_TOKEN_STORAGE_KEY, token);
+}
+
+async function clearStoredRelayToken() {
+  await figma.clientStorage.setAsync(RELAY_TOKEN_STORAGE_KEY, null);
+}
+
+async function syncRelayAuthState(): Promise<string | null> {
+  const token = await readStoredRelayToken();
+  relayAuthState = buildRelayAuthState(token);
+  post({ type: "relay-auth-state", auth: relayAuthState });
+  return relayAuthState.isAuthenticated ? token : null;
 }
 
 function getErrorStatus(error: unknown): number | null {
@@ -250,7 +224,7 @@ async function analyzeSelection(): Promise<SelectionReport> {
         nodeName: node.name,
         nodeType: node.type,
         reason: "OTHER",
-        detail: String(err),
+        detail: getErrorMessage(err),
       });
     }
   }
@@ -369,7 +343,7 @@ async function prepareImageForRelay(item: ProcessableItem): Promise<Uint8Array> 
       try {
         lastBytes = await node.exportAsync(buildJpgExportSettings(dimensions, clampedLongEdge));
       } catch (err) {
-        throw new Error(`Unable to downsample image: ${String(err)}`);
+        throw new Error(`Unable to downsample image: ${getErrorMessage(err)}`);
       }
       if (fitsRelayLimits(lastBytes)) {
         return lastBytes;
@@ -397,14 +371,12 @@ async function prepareImageForRelay(item: ProcessableItem): Promise<Uint8Array> 
 async function runGeneration(onlyFailed: boolean) {
   if (!lastReport) return;
 
-  const session = await syncRelayAuthState();
-  if (!session) {
+  const token = await syncRelayAuthState();
+  if (!token) {
     postWarning(
-      relayAuthState.isExpired ? "auth-session-expired" : "auth-sign-in-required",
+      "auth-token-missing",
       "auth",
-      relayAuthState.isExpired
-        ? "Saved BBC:SW AI session expired. Sign in again before generating alt text."
-        : "Sign in to BBC:SW AI before generating alt text."
+      "Enter an activation token before generating alt text."
     );
     return;
   }
@@ -417,7 +389,7 @@ async function runGeneration(onlyFailed: boolean) {
   post({ type: "run-start", total });
 
   cancelFlag = false;
-  const config: RelayConfig = { model: FIXED_MODEL, sessionToken: session.token };
+  const config: RelayConfig = { model: FIXED_MODEL, bearerToken: validateRelayBearerToken(token) };
 
   const failures: AltFailure[] = [];
   let annotated = 0;
@@ -451,23 +423,15 @@ async function runGeneration(onlyFailed: boolean) {
     postWarning(key, scope, message);
   }
 
-  async function handleRelayAuthFailure() {
-    await clearStoredRelaySession();
-    await syncRelayAuthState();
-    const warningMessage =
-      "BBC:SW AI session expired or was rejected. Sign in again before retrying.";
-    postWarningOnce("relay-401", "auth", warningMessage);
-    stopReason = warningMessage;
-    return warningMessage;
-  }
-
   function postRelayWarning(message: string, status: number | null) {
     if (status === 401 || message.includes("(401)")) {
       postWarningOnce(
         "relay-401",
         "auth",
-        "BBC:SW AI session expired or was rejected. Sign in again."
+        "BBC:SW AI activation token was rejected. Check the token and activate again."
       );
+      stopReason =
+        "BBC:SW AI activation token was rejected. Check the token and activate again.";
       return;
     }
     if (status === 403 || message.includes("(403)")) {
@@ -579,15 +543,10 @@ async function runGeneration(onlyFailed: boolean) {
       const res = await generateAltText({ ...item, imageBytes: preparedBytes }, config);
       await processResponseForItem(item, res);
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      const message = getErrorMessage(err);
       const status = getErrorStatus(err);
-      if (status === 401) {
-        const authFailureMessage = await handleRelayAuthFailure();
-        markFailure(item, authFailureMessage);
-      } else {
-        postRelayWarning(message, status);
-        markFailure(item, message);
-      }
+      postRelayWarning(message, status);
+      markFailure(item, message);
       done += 1;
       post({ type: "run-progress", done, total, status: `Failed ${item.nodeId}` });
     }
@@ -636,15 +595,15 @@ figma.ui.onmessage = async (msg: UiToPluginMessage) => {
       await refreshSelectionReport();
     }
 
-    if (msg.type === "relay-login") {
-      const email = msg.email.trim().toLowerCase();
-      const session = await loginToRelay(email, msg.password);
-      await saveStoredRelaySession({ ...session, email });
+    if (msg.type === "save-relay-token") {
+      const token = validateRelayBearerToken(msg.token);
+      await saveStoredRelayToken(token);
       await syncRelayAuthState();
+      postWarning("auth-token-saved", "auth", "Activation token saved on this device.");
     }
 
-    if (msg.type === "relay-logout") {
-      await clearStoredRelaySession();
+    if (msg.type === "clear-relay-token") {
+      await clearStoredRelayToken();
       await syncRelayAuthState();
     }
 
@@ -657,9 +616,15 @@ figma.ui.onmessage = async (msg: UiToPluginMessage) => {
     }
   } catch (err) {
     console.error("[AltText] onmessage error", err);
-    const message = err instanceof Error ? err.message : String(err);
+    const message = getErrorMessage(err);
 
-    if (msg.type === "relay-login" || msg.type === "relay-logout" || msg.type === "ui-ready") {
+    if (msg.type === "ui-ready") {
+      await syncRelayAuthState();
+      postWarning("auth-ui-ready-error", "auth", message);
+      return;
+    }
+
+    if (msg.type === "save-relay-token" || msg.type === "clear-relay-token") {
       await syncRelayAuthState();
       postWarning(`auth-${msg.type}-error`, "auth", message);
       return;

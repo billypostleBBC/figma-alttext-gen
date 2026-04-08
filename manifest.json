@@ -10,7 +10,7 @@
   "ui": "ui/index.html",
   "networkAccess": {
     "allowedDomains": [
-      "https://5z97x9cmtm.eu-west-2.awsapprunner.com"
+      "https://jcarmqwi6v.eu-west-2.awsapprunner.com"
     ],
     "devAllowedDomains": []
   }

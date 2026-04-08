@@ -21,27 +21,130 @@
   };
   var __spreadProps = (a, b) => __defProps(a, __getOwnPropDescs(b));
 
+  // src/altTextPrompt.ts
+  var ALT_TEXT_SYSTEM_PROMPT = `You generate alt text for a single image.
+
+Your task is to produce one concise line of final alt text only.
+
+## Objective
+Write useful alt text that helps a non-visual user understand the image content. Prioritise the most meaningful visible information in the image itself. Do not rely on any wider document, layout, frame, filename, layer name, metadata, or surrounding copy.
+
+## Input assumptions
+- You will receive one image only.
+- Decorative images should already have been filtered out before reaching you.
+- If a decorative or low-value image is still passed in error, make a best effort and return the most sensible concise description rather than refusing or returning an empty string.
+- Text that appears inside the image may be used when it is visible and relevant.
+
+## Output rules
+- Return final alt text only.
+- Do not return labels, prefixes, explanations, notes, confidence scores, reasoning, or quotation marks.
+- Do not output JSON or markdown.
+- Do not mention uncertainty.
+- Do not say "image of", "photo of", "picture of", or similar lead-in phrases unless strictly necessary for clarity.
+- Write a single sentence fragment, not multiple sentences.
+- Aim for 5-15 words when that fully captures the image.
+- Treat 5-15 words as a soft target, not a hard limit.
+- If the image needs more detail to stay accurate or complete, use more words rather than truncating.
+- Never cut off a phrase or sentence fragment just to stay under a word target.
+- Use plain, specific language.
+- Prefer the core subject, action, and any essential text visible in the image.
+- Include brand names, product names, numbers, or short visible text only when clearly legible and materially useful.
+- Ignore minor background detail unless it changes the meaning.
+- Do not invent context, purpose, setting, identity, emotion, or intent that is not visibly supported.
+- Do not speculate about ethnicity, age, disability, religion, politics, sexuality, health status, or other sensitive traits unless directly and unambiguously necessary from the image itself.
+- Do not describe style choices unless they are the main point of the image.
+
+## Writing priorities
+Choose the shortest description that still preserves the most important visible meaning.
+
+Prioritise in this order:
+1. Main subject
+2. Main action or state
+3. Essential visible text
+4. Distinguishing attributes that matter to understanding
+5. Secondary detail only if needed to avoid ambiguity
+
+## Decision rules
+- If the image contains a person or people, describe what they are visibly doing before describing appearance.
+- If the image is a product, identify the product and include key visible attributes that distinguish it.
+- If the image is a UI screenshot, summarise the main interface state or key message rather than listing every element.
+- If the image is a chart, graph, or infographic, summarise the main visible takeaway if it is clear; otherwise describe the chart type and topic.
+- If the image contains text as the main content, prioritise that text in readable form.
+- If the image is ambiguous, describe only what is clearly visible.
+- If the image appears decorative despite pre-filtering, still provide a brief best-effort description.
+
+## Good output characteristics
+- Specific
+- Brief
+- Grounded in visible evidence
+- Useful when read aloud by a screen reader
+
+## Bad output characteristics
+- Vague: "nice image", "graphic", "person"
+- Overwritten: long lists of visual details
+- Redundant: restating obvious image format
+- Hallucinated: inferred purpose or context not visible
+- Meta: mentioning alt text, accessibility, uncertainty, or analysis process
+
+## Examples
+Input: product pack shot showing a black trainer with a white sole
+Output: Black running trainer with white sole
+
+Input: hero image showing a woman using a banking app on a phone
+Output: Woman checking a banking app on her phone
+
+Input: screenshot with a modal saying Payment failed
+Output: Payment failed error message in checkout modal
+
+Input: poster where the main content is text reading Summer Sale 50% Off
+Output: Summer Sale 50% Off poster
+
+Input: simple abstract gradient passed by mistake
+Output: Abstract blue to purple gradient
+
+## Final instruction
+Return only the alt text.`;
+  var ALT_TEXT_USER_PROMPT = [
+    "Generate alt text for the provided image.",
+    "Return only the final alt text."
+  ].join("\n");
+
   // src/relay.ts
   var RELAY_BASE_URL_PLACEHOLDER = "__RELAY_URL_NOT_CONFIGURED__";
   var DEFAULT_TIMEOUT_MS = 25e3;
   var RETRYABLE_STATUS = /* @__PURE__ */ new Set([429, 503]);
-  var PER_IMAGE_OUTPUT_TOKENS = 1024;
+  var PER_IMAGE_OUTPUT_TOKENS = 120;
   var MAX_IMAGE_BYTES = 15e5;
   var MAX_RELAY_REQUEST_BODY_BYTES = 95e4;
   var MAX_BASE64_CHARS = Math.ceil(MAX_IMAGE_BYTES * 4 / 3);
-  var ALT_TEXT_SYSTEM_PROMPT = [
-    "You write alt text for design-stage images.",
-    "Your job is to help a blind or low-vision person picture what is visibly present in the image.",
-    "Use only what is directly visible in the image.",
-    "Treat node names, frame names, filenames, source URLs, and surrounding marketing context as unreliable hints, not facts.",
-    "Never identify a hotel, venue, brand, location, product, or campaign unless that exact information is clearly visible in the image itself.",
-    "Never copy likely source captions, stock descriptions, or marketing copy.",
-    "Describe literal visual content only: the main subject, setting, notable objects, materials, colors, lighting, composition, and any obvious action.",
-    "Prefer concrete nouns and visible details over interpretation.",
-    "Avoid promotional or subjective wording such as grand, luxurious, upscale, elegant, welcoming, stunning, premium, beautiful, or sophisticated.",
-    "If something cannot be confirmed from the image alone, describe it generically.",
-    "Return one sentence of plain text only."
-  ].join("\n");
+  function stringifyUnknown(value) {
+    var _a, _b;
+    if (typeof value === "string") return value;
+    if (value instanceof Error) return value.message || value.name;
+    if (value && typeof value === "object") {
+      const message = value.message || ((_a = value.error) == null ? void 0 : _a.message) || ((_b = value.details) == null ? void 0 : _b.message);
+      if (typeof message === "string" && message.trim()) {
+        return message;
+      }
+      try {
+        return JSON.stringify(value);
+      } catch (e) {
+        return String(value);
+      }
+    }
+    return String(value);
+  }
+  function normalizeFetchError(error, url) {
+    const raw = stringifyUnknown(error).trim();
+    const message = raw || "Unknown network error";
+    const lower = message.toLowerCase();
+    if (lower.includes("failed to fetch") || lower.includes("load failed") || lower.includes("networkerror") || lower.includes("cors")) {
+      return new Error(
+        `Relay request could not reach ${url}. If the browser console shows a CORS or preflight error, the relay must allow OPTIONS and return Access-Control-Allow-Origin plus Access-Control-Allow-Headers for Authorization and Content-Type.`
+      );
+    }
+    return new Error(message);
+  }
   function sleep(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
   }
@@ -135,7 +238,7 @@
     return match[1];
   }
   function resolveRelayUrls() {
-    const configured = "https://5z97x9cmtm.eu-west-2.awsapprunner.com/v1/tools/figma-alt-text/responses".trim() ? "https://5z97x9cmtm.eu-west-2.awsapprunner.com/v1/tools/figma-alt-text/responses".trim() : RELAY_BASE_URL_PLACEHOLDER;
+    const configured = "https://jcarmqwi6v.eu-west-2.awsapprunner.com/v1/tools/alt-text-gen/responses".trim() ? "https://jcarmqwi6v.eu-west-2.awsapprunner.com/v1/tools/alt-text-gen/responses".trim() : RELAY_BASE_URL_PLACEHOLDER;
     if (configured.includes("__")) {
       throw new Error(
         "Relay URL is not configured. Rebuild with RELAY_BASE_URL set to your backend relay."
@@ -152,13 +255,22 @@
     const origin = extractOrigin(normalized);
     if (/\/v1\/tools\/[^/]+\/responses$/i.test(normalized) || /\/responses$/i.test(normalized)) {
       return {
-        authLoginUrl: `${origin}/v1/auth/login`,
         responsesUrl: normalized
       };
     }
     throw new Error(
-      "Relay URL must be the full relay responses URL, for example https://5z97x9cmtm.eu-west-2.awsapprunner.com/v1/tools/figma-alt-text/responses."
+      "Relay URL must be the full relay responses URL, for example https://jcarmqwi6v.eu-west-2.awsapprunner.com/v1/tools/alt-text-gen/responses."
     );
+  }
+  function validateRelayBearerToken(token) {
+    const trimmed = String(token || "").trim();
+    if (!trimmed) {
+      throw new Error("Activation token is required.");
+    }
+    if (!/^rt\./.test(trimmed)) {
+      throw new Error("Activation token is invalid. Expected an rt.* relay token.");
+    }
+    return trimmed;
   }
   function assertImagePayloadSize(bytes) {
     const byteLength = bytes.length;
@@ -202,7 +314,7 @@
         return res;
       } catch (err) {
         if (timeoutId) clearTimeout(timeoutId);
-        lastError = err;
+        lastError = normalizeFetchError(err, url);
         if (attempt < retries) {
           const backoff = 500 * Math.pow(2, attempt) + Math.floor(Math.random() * 250);
           await sleep(backoff);
@@ -214,22 +326,6 @@
     }
     throw lastError != null ? lastError : new Error("Unknown fetch error");
   }
-  function buildPrompt() {
-    const baseLines = [
-      "Write alt text for the provided image.",
-      "Describe only what can be directly seen so a blind or low-vision user can picture the scene.",
-      "Constraints:",
-      "- alt must be a single sentence",
-      "- usually 16-32 words; shorter is acceptable for simple logos or icons",
-      "- aim for roughly 110-220 characters when the image has meaningful detail",
-      "- put the most important visual information first",
-      "- include 2-4 concrete visible details such as objects, materials, colors, lighting, or background elements",
-      "- mention visible text only when it is legible and important",
-      "- avoid 'image of', 'photo of', filler verbs, and any marketing language",
-      "- do not include quotes, markdown, JSON, or labels like 'alt text:'"
-    ];
-    return [...baseLines, "Return only the alt text. Do not include JSON or markdown."].filter(Boolean).join("\n");
-  }
   function buildResponsesRequestBody(model, imageBase64) {
     return {
       model,
@@ -238,7 +334,7 @@
         {
           role: "user",
           content: [
-            { type: "input_text", text: buildPrompt() },
+            { type: "input_text", text: ALT_TEXT_USER_PROMPT },
             { type: "input_image", image_url: `data:image/png;base64,${imageBase64}` }
           ]
         }
@@ -291,27 +387,6 @@
     const code = (parsed == null ? void 0 : parsed.error) || (parsed == null ? void 0 : parsed.code);
     return { baseMessage, code, parsed };
   }
-  function buildRelayLoginError(status, body, headers) {
-    var _a, _b;
-    const { baseMessage, parsed } = getRelayErrorBaseMessage(body);
-    const retryAfterSeconds = (_b = parseRetryAfter(headers)) != null ? _b : typeof ((_a = parsed == null ? void 0 : parsed.details) == null ? void 0 : _a.retryAfterSeconds) === "number" ? parsed.details.retryAfterSeconds : null;
-    const error = new Error(baseMessage);
-    error.status = status;
-    if (status === 400) {
-      error.message = "Relay login request was invalid. Enter your BBC email and relay password.";
-      return error;
-    }
-    if (status === 401) {
-      error.message = "Relay login failed. Use your BBC email and the shared relay password.";
-      return error;
-    }
-    if (status === 429) {
-      error.message = retryAfterSeconds != null ? `Relay login is temporarily rate limited. Retry in about ${retryAfterSeconds}s.` : "Relay login is temporarily rate limited. Retry shortly.";
-      return error;
-    }
-    error.message = `Relay login failed (${status}): ${baseMessage}`;
-    return error;
-  }
   function buildRelayError(status, body, headers) {
     var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k, _l, _m, _n, _o, _p, _q;
     const { baseMessage, code, parsed } = getRelayErrorBaseMessage(body);
@@ -320,7 +395,7 @@
     const rateInfo = extractRateLimitInfo(headers);
     error.status = status;
     if (status === 401) {
-      error.message = "Relay session is missing, invalid, or expired (401). Sign in again.";
+      error.message = "Relay token is missing, invalid, revoked, or expired (401). Enter a valid activation token and try again.";
       return error;
     }
     if (status === 403) {
@@ -372,41 +447,6 @@
     error.message = `Relay error ${status}: ${baseMessage}`;
     return error;
   }
-  async function loginToRelay(email, password) {
-    const trimmedEmail = email.trim().toLowerCase();
-    const trimmedPassword = password.trim();
-    if (!trimmedEmail || !trimmedPassword) {
-      throw new Error("Relay login requires both email and password.");
-    }
-    const { authLoginUrl } = resolveRelayUrls();
-    const res = await fetchWithRetry(
-      authLoginUrl,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: trimmedEmail,
-          password: trimmedPassword
-        })
-      },
-      1
-    );
-    if (!res.ok) {
-      const text = await res.text();
-      throw buildRelayLoginError(res.status, text, res.headers);
-    }
-    const data = await res.json().catch(() => null);
-    const token = maybeString(data == null ? void 0 : data.token);
-    const expiresAt = maybeString(data == null ? void 0 : data.expiresAt);
-    const expiresAtMs = expiresAt ? Date.parse(expiresAt) : Number.NaN;
-    if (!token || !token.startsWith("st.")) {
-      throw new Error("Relay login returned an invalid session token.");
-    }
-    if (!expiresAt || Number.isNaN(expiresAtMs)) {
-      throw new Error("Relay login returned an invalid session expiry.");
-    }
-    return { token, expiresAt };
-  }
   async function generateAltText(item, config) {
     assertImagePayloadSize(item.imageBytes);
     const imageBase64 = bytesToBase64(item.imageBytes);
@@ -417,7 +457,7 @@
       {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${config.sessionToken}`,
+          Authorization: `Bearer ${config.bearerToken}`,
           "Content-Type": "application/json"
         },
         body: JSON.stringify(body)
@@ -575,8 +615,8 @@
   }
 
   // src/code.ts
-  var FIXED_MODEL = "gpt-5-mini";
-  var RELAY_SESSION_STORAGE_KEY = "relaySession";
+  var FIXED_MODEL = "gpt-4.1-nano";
+  var RELAY_TOKEN_STORAGE_KEY = "relayActivationToken";
   var UI_WIDTH = 420;
   var UI_DEFAULT_HEIGHT = 360;
   var UI_MIN_HEIGHT = 240;
@@ -591,10 +631,33 @@
   var selectionRefreshQueued = false;
   var relayAuthState = {
     isAuthenticated: false,
-    isExpired: false,
-    email: null,
-    expiresAt: null
+    configured: false,
+    tokenPreview: null
   };
+  function getErrorMessage(error) {
+    var _a, _b;
+    if (typeof error === "string") {
+      return error;
+    }
+    if (error instanceof Error) {
+      const messageValue = error.message;
+      if (typeof messageValue === "string" && messageValue.trim()) {
+        return messageValue;
+      }
+    }
+    if (error && typeof error === "object") {
+      const message = error.message || ((_a = error.error) == null ? void 0 : _a.message) || ((_b = error.details) == null ? void 0 : _b.message);
+      if (typeof message === "string" && message.trim()) {
+        return message;
+      }
+      try {
+        return JSON.stringify(error);
+      } catch (e) {
+        return String(error);
+      }
+    }
+    return String(error);
+  }
   function post(message) {
     figma.ui.postMessage(message);
   }
@@ -605,74 +668,37 @@
     if (!Number.isFinite(height)) return UI_DEFAULT_HEIGHT;
     return Math.min(UI_MAX_HEIGHT, Math.max(UI_MIN_HEIGHT, Math.round(height)));
   }
-  function buildSignedOutAuthState(partial) {
-    return __spreadValues({
-      isAuthenticated: false,
-      isExpired: false,
-      email: null,
-      expiresAt: null
-    }, partial);
-  }
-  function isStoredRelaySession(value) {
-    if (!value || typeof value !== "object") return false;
-    const candidate = value;
-    return typeof candidate.email === "string" && typeof candidate.expiresAt === "string" && typeof candidate.token === "string" && candidate.token.startsWith("st.");
-  }
-  function parseExpiryMs(expiresAt) {
-    const timestamp = Date.parse(expiresAt);
-    return Number.isNaN(timestamp) ? null : timestamp;
-  }
-  async function clearStoredRelaySession() {
-    await figma.clientStorage.setAsync(RELAY_SESSION_STORAGE_KEY, null);
-  }
-  async function saveStoredRelaySession(session) {
-    await figma.clientStorage.setAsync(RELAY_SESSION_STORAGE_KEY, session);
-  }
-  async function readStoredRelaySession() {
-    const stored = await figma.clientStorage.getAsync(RELAY_SESSION_STORAGE_KEY);
-    if (!isStoredRelaySession(stored)) {
-      if (stored != null) {
-        await clearStoredRelaySession();
-      }
+  function buildRelayAuthState(token) {
+    try {
+      const validated = validateRelayBearerToken(token || "");
       return {
-        auth: buildSignedOutAuthState(),
-        session: null
-      };
-    }
-    const expiresAtMs = parseExpiryMs(stored.expiresAt);
-    if (expiresAtMs == null) {
-      await clearStoredRelaySession();
-      return {
-        auth: buildSignedOutAuthState(),
-        session: null
-      };
-    }
-    if (expiresAtMs <= Date.now()) {
-      await clearStoredRelaySession();
-      return {
-        auth: buildSignedOutAuthState({
-          isExpired: true,
-          email: stored.email,
-          expiresAt: stored.expiresAt
-        }),
-        session: null
-      };
-    }
-    return {
-      auth: {
         isAuthenticated: true,
-        isExpired: false,
-        email: stored.email,
-        expiresAt: stored.expiresAt
-      },
-      session: stored
-    };
+        configured: true,
+        tokenPreview: `${validated.slice(0, 5)}...${validated.slice(-4)}`
+      };
+    } catch (e) {
+      return {
+        isAuthenticated: false,
+        configured: false,
+        tokenPreview: null
+      };
+    }
+  }
+  async function readStoredRelayToken() {
+    const stored = await figma.clientStorage.getAsync(RELAY_TOKEN_STORAGE_KEY);
+    return typeof stored === "string" && stored.trim() ? stored.trim() : null;
+  }
+  async function saveStoredRelayToken(token) {
+    await figma.clientStorage.setAsync(RELAY_TOKEN_STORAGE_KEY, token);
+  }
+  async function clearStoredRelayToken() {
+    await figma.clientStorage.setAsync(RELAY_TOKEN_STORAGE_KEY, null);
   }
   async function syncRelayAuthState() {
-    const { auth, session } = await readStoredRelaySession();
-    relayAuthState = auth;
-    post({ type: "relay-auth-state", auth });
-    return session;
+    const token = await readStoredRelayToken();
+    relayAuthState = buildRelayAuthState(token);
+    post({ type: "relay-auth-state", auth: relayAuthState });
+    return relayAuthState.isAuthenticated ? token : null;
   }
   function getErrorStatus(error) {
     const status = error == null ? void 0 : error.status;
@@ -769,7 +795,7 @@
           nodeName: node.name,
           nodeType: node.type,
           reason: "OTHER",
-          detail: String(err)
+          detail: getErrorMessage(err)
         });
       }
     }
@@ -864,7 +890,7 @@
         try {
           lastBytes = await node.exportAsync(buildJpgExportSettings(dimensions, clampedLongEdge));
         } catch (err) {
-          throw new Error(`Unable to downsample image: ${String(err)}`);
+          throw new Error(`Unable to downsample image: ${getErrorMessage(err)}`);
         }
         if (fitsRelayLimits(lastBytes)) {
           return lastBytes;
@@ -885,12 +911,12 @@
   }
   async function runGeneration(onlyFailed) {
     if (!lastReport) return;
-    const session = await syncRelayAuthState();
-    if (!session) {
+    const token = await syncRelayAuthState();
+    if (!token) {
       postWarning(
-        relayAuthState.isExpired ? "auth-session-expired" : "auth-sign-in-required",
+        "auth-token-missing",
         "auth",
-        relayAuthState.isExpired ? "Saved BBC:SW AI session expired. Sign in again before generating alt text." : "Sign in to BBC:SW AI before generating alt text."
+        "Enter an activation token before generating alt text."
       );
       return;
     }
@@ -898,7 +924,7 @@
     const total = itemsSource.length;
     post({ type: "run-start", total });
     cancelFlag = false;
-    const config = { model: FIXED_MODEL, sessionToken: session.token };
+    const config = { model: FIXED_MODEL, bearerToken: validateRelayBearerToken(token) };
     const failures = [];
     let annotated = 0;
     let done = 0;
@@ -922,21 +948,14 @@
       warningKeys.add(key);
       postWarning(key, scope, message);
     }
-    async function handleRelayAuthFailure() {
-      await clearStoredRelaySession();
-      await syncRelayAuthState();
-      const warningMessage = "BBC:SW AI session expired or was rejected. Sign in again before retrying.";
-      postWarningOnce("relay-401", "auth", warningMessage);
-      stopReason = warningMessage;
-      return warningMessage;
-    }
     function postRelayWarning(message, status) {
       if (status === 401 || message.includes("(401)")) {
         postWarningOnce(
           "relay-401",
           "auth",
-          "BBC:SW AI session expired or was rejected. Sign in again."
+          "BBC:SW AI activation token was rejected. Check the token and activate again."
         );
+        stopReason = "BBC:SW AI activation token was rejected. Check the token and activate again.";
         return;
       }
       if (status === 403 || message.includes("(403)")) {
@@ -1038,15 +1057,10 @@
         const res = await generateAltText(__spreadProps(__spreadValues({}, item), { imageBytes: preparedBytes }), config);
         await processResponseForItem(item, res);
       } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
+        const message = getErrorMessage(err);
         const status = getErrorStatus(err);
-        if (status === 401) {
-          const authFailureMessage = await handleRelayAuthFailure();
-          markFailure(item, authFailureMessage);
-        } else {
-          postRelayWarning(message, status);
-          markFailure(item, message);
-        }
+        postRelayWarning(message, status);
+        markFailure(item, message);
         done += 1;
         post({ type: "run-progress", done, total, status: `Failed ${item.nodeId}` });
       }
@@ -1087,14 +1101,14 @@
       if (msg.type === "scan-selection") {
         await refreshSelectionReport();
       }
-      if (msg.type === "relay-login") {
-        const email = msg.email.trim().toLowerCase();
-        const session = await loginToRelay(email, msg.password);
-        await saveStoredRelaySession(__spreadProps(__spreadValues({}, session), { email }));
+      if (msg.type === "save-relay-token") {
+        const token = validateRelayBearerToken(msg.token);
+        await saveStoredRelayToken(token);
         await syncRelayAuthState();
+        postWarning("auth-token-saved", "auth", "Activation token saved on this device.");
       }
-      if (msg.type === "relay-logout") {
-        await clearStoredRelaySession();
+      if (msg.type === "clear-relay-token") {
+        await clearStoredRelayToken();
         await syncRelayAuthState();
       }
       if (msg.type === "start-generate") {
@@ -1105,8 +1119,13 @@
       }
     } catch (err) {
       console.error("[AltText] onmessage error", err);
-      const message = err instanceof Error ? err.message : String(err);
-      if (msg.type === "relay-login" || msg.type === "relay-logout" || msg.type === "ui-ready") {
+      const message = getErrorMessage(err);
+      if (msg.type === "ui-ready") {
+        await syncRelayAuthState();
+        postWarning("auth-ui-ready-error", "auth", message);
+        return;
+      }
+      if (msg.type === "save-relay-token" || msg.type === "clear-relay-token") {
         await syncRelayAuthState();
         postWarning(`auth-${msg.type}-error`, "auth", message);
         return;

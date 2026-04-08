@@ -1,7 +1,7 @@
 import { pathToFileURL } from "url";
 
 export const DEFAULT_PRODUCTION_RELAY_RESPONSES_URL =
-  "https://5z97x9cmtm.eu-west-2.awsapprunner.com/v1/tools/figma-alt-text/responses";
+  "https://jcarmqwi6v.eu-west-2.awsapprunner.com/v1/tools/alt-text-gen/responses";
 export const PLACEHOLDER_ORIGIN = "https://relay-not-configured.invalid";
 
 const RESPONSES_PATH_PATTERN = /\/v1\/tools\/[^/]+\/responses$/i;
@@ -35,7 +35,7 @@ export function normalizeRelayResponsesUrl(value) {
   const normalized = trimmed.replace(/\/+$/, "");
   if (!RESPONSES_PATH_PATTERN.test(normalized)) {
     throw new Error(
-      "Relay URL must be the full relay responses URL, for example https://5z97x9cmtm.eu-west-2.awsapprunner.com/v1/tools/figma-alt-text/responses."
+      "Relay URL must be the full relay responses URL, for example https://jcarmqwi6v.eu-west-2.awsapprunner.com/v1/tools/alt-text-gen/responses."
     );
   }
 

@@ -22,26 +22,26 @@ Does not:
 ## How to Use
 1. Select one or more layers that use image fills.
 2. Run the Alt Text Generator plugin.
-3. Sign in with your BBC email and the shared relay password.
-4. Review and edit the suggestions.
+3. Review and edit the suggestions.
 
 For setup and relay configuration instructions, see `GETTING-STARTED.md`.
 For release history, see `RELEASE-NOTES.md`.
 
 ## Backend Contract
-The plugin never talks to SW API Proxy directly. It signs into the shared relay, stores the short-lived `st.*` session locally in Figma client storage, and then sends generation requests with `Authorization: Bearer <relay session>`.
+The plugin never talks to SW API Proxy directly. It sends requests to the shared relay with a user-provided activation token and uses `Authorization: Bearer <relay token>`.
 
 Production rule:
-- This repo now defaults to the stable production relay URL for this plugin: `https://5z97x9cmtm.eu-west-2.awsapprunner.com/v1/tools/figma-alt-text/responses`.
+- This repo now defaults to the stable production relay URL for this plugin: `https://jcarmqwi6v.eu-west-2.awsapprunner.com/v1/tools/alt-text-gen/responses`.
 - Use `npm run relay:config` before building if you want to confirm the exact resolved relay target.
 - Override `RELAY_BASE_URL` only when you need a different environment or local relay, and it must be the full `.../v1/tools/<tool-slug>/responses` URL.
+- End users activate the tool inside the UI by entering the tool's `rt.*` relay token.
 - Do not deploy a per-tool relay for production use.
 - Keep `OPENAI_BASE_URL` and `OPENAI_API_KEY` only on trusted server infrastructure.
 - The OpenAI project key behind the relay must allow `Model capabilities: Request` and `Responses API: Write`.
 
 Local development:
 - This repo includes a minimal relay server at `scripts/local-relay.mjs`.
-- It exposes `GET /healthz`, `POST /v1/auth/login`, and `POST /v1/tools/:toolSlug/responses`.
+- It is legacy local tooling and does not match the production auth flow used by the shipped plugin.
 - It can be run with `npm run relay:server` or `npm run relay:local`.
 
 ## Alt-Text Best Practice (Short Principles)
